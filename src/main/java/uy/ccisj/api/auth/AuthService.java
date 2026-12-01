@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import uy.ccisj.api.postulante.PostulanteAvisos;
 import uy.ccisj.api.postulante.PostulanteRepository;
 import uy.ccisj.api.postulante.RetencionPermanenciaService;
 import uy.ccisj.api.socio.Socio;
@@ -30,6 +31,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RetencionPermanenciaService retencionPermanenciaService;
+    private final PostulanteAvisos postulanteAvisos;
 
     public AuthService(
             UserRepository userRepository,
@@ -38,7 +40,8 @@ public class AuthService {
             JdbcTemplate jdbcTemplate,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            RetencionPermanenciaService retencionPermanenciaService) {
+            RetencionPermanenciaService retencionPermanenciaService,
+            PostulanteAvisos postulanteAvisos) {
         this.userRepository = userRepository;
         this.postulanteRepository = postulanteRepository;
         this.socioRepository = socioRepository;
@@ -46,6 +49,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.retencionPermanenciaService = retencionPermanenciaService;
+        this.postulanteAvisos = postulanteAvisos;
     }
 
     @Transactional
@@ -134,6 +138,7 @@ public class AuthService {
                 request.residenceArea(), request.profileName(), request.availability(), request.hasVehicle(),
                 request.latestJob(), request.experienceDescription(), request.sectors());
         User user = userRepository.findById(userId).orElseThrow();
+        postulanteAvisos.bienvenida(userId, user.getEmail(), request.fullName());
         return authResponse(user);
     }
 
@@ -160,6 +165,7 @@ public class AuthService {
                 request.residenceArea(), request.profileName(), request.availability(), request.hasVehicle(),
                 request.latestJob(), request.experienceDescription(), request.sectors());
         User user = userRepository.findById(userId).orElseThrow();
+        postulanteAvisos.bienvenida(userId, user.getEmail(), request.fullName());
         return authResponse(user);
     }
 

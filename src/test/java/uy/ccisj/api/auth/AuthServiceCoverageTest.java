@@ -44,11 +44,12 @@ class AuthServiceCoverageTest {
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtService jwt = mock(JwtService.class);
     private final RetencionPermanenciaService retention = mock(RetencionPermanenciaService.class);
+    private final uy.ccisj.api.postulante.PostulanteAvisos avisos = mock(uy.ccisj.api.postulante.PostulanteAvisos.class);
     private AuthService auth;
 
     @BeforeEach
     void setUp() {
-        auth = new AuthService(users, postulantes, socios, jdbc, passwords, jwt, retention);
+        auth = new AuthService(users, postulantes, socios, jdbc, passwords, jwt, retention, avisos);
         when(jwt.generate(any(User.class))).thenReturn("token");
         when(passwords.encode(anyString())).thenReturn("hash-nuevo");
     }

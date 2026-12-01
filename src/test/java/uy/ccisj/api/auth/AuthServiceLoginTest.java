@@ -31,11 +31,12 @@ class AuthServiceLoginTest {
     private final PasswordEncoder passwords = mock(PasswordEncoder.class);
     private final JwtService jwt = mock(JwtService.class);
     private final RetencionPermanenciaService retencion = mock(RetencionPermanenciaService.class);
+    private final uy.ccisj.api.postulante.PostulanteAvisos avisos = mock(uy.ccisj.api.postulante.PostulanteAvisos.class);
     private AuthService auth;
 
     @BeforeEach
     void setUp() {
-        auth = new AuthService(users, postulantes, socios, jdbc, passwords, jwt, retencion);
+        auth = new AuthService(users, postulantes, socios, jdbc, passwords, jwt, retencion, avisos);
         when(passwords.matches("clave-ok", "hash-ok")).thenReturn(true);
         when(jwt.generate(any(User.class))).thenReturn("token");
     }

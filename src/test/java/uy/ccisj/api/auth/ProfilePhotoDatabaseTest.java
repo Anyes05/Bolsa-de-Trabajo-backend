@@ -71,7 +71,8 @@ class ProfilePhotoDatabaseTest {
         var passwordEncoder = new BCryptPasswordEncoder();
         var jwt = mock(JwtService.class);
         var auth = spy(new AuthService(users, mock(PostulanteRepository.class), mock(SocioRepository.class),
-                jdbc, passwordEncoder, jwt, mock(uy.ccisj.api.postulante.RetencionPermanenciaService.class)));
+                jdbc, passwordEncoder, jwt, mock(uy.ccisj.api.postulante.RetencionPermanenciaService.class),
+                mock(uy.ccisj.api.postulante.PostulanteAvisos.class)));
         doReturn(new AuthResponse("test-session", "google-demo@gmail.com", Role.POSTULANTE, "Google Demo", null, false))
                 .when(auth).authResponse(any(User.class));
         String googlePhoto = "https://lh3.googleusercontent.com/demo";
