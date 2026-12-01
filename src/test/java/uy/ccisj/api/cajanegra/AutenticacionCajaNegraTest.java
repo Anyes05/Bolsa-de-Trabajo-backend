@@ -75,8 +75,9 @@ class AutenticacionCajaNegraTest extends ApiCajaNegraBase {
         registrarPostulante(email);
         Respuesta repetido = enviar("POST", "/auth/register", registroValido(email), null);
         assertThat(repetido.status()).isEqualTo(409);
-        // El mensaje es genérico: no confirma que el correo exista (evita enumeración de cuentas).
-        assertThat(repetido.texto("detail") + repetido.texto("message")).doesNotContain(email);
+        // El mensaje explica qué dato está repetido, sin repetir el correo recibido.
+        assertThat(repetido.texto("detail")).isEqualTo("Ya existe una cuenta con este correo. Si es tuya, iniciá sesión o usá otro correo.");
+        assertThat(repetido.texto("detail")).doesNotContain(email);
     }
 
     @Test

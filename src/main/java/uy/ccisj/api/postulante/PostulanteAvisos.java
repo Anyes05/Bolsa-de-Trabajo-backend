@@ -53,9 +53,12 @@ public class PostulanteAvisos {
                 "Correo automático: no respondas a este mensaje."));
     }
 
-    /** Se llama dentro de la transacción de la baja: el correo sale solo si la baja se confirmó. */
-    public void cuentaEliminada(String email, String nombre) {
-        enviarAlConfirmar(email, "CCISJ — Tu cuenta fue eliminada", MailTemplate.build(
+    /**
+     * Aviso de que la cuenta se eliminó. Se llama después de confirmada la baja, y devuelve si el correo
+     * salió, para que la pantalla no prometa un correo que no se pudo enviar.
+     */
+    public boolean cuentaEliminada(String email, String nombre) {
+        return enviar(email, "CCISJ — Tu cuenta fue eliminada", MailTemplate.build(
                 "Tu cuenta fue eliminada",
                 "Hola, " + nombre.trim() + ":",
                 List.of(
@@ -76,15 +79,18 @@ public class PostulanteAvisos {
         });
     }
 
-    void enviar(String email, String asunto, MailTemplate.Content contenido) {
+    /** Envía el correo sin propagar fallas: devuelve true solo si Gmail lo aceptó. */
+    boolean enviar(String email, String asunto, MailTemplate.Content contenido) {
         if (!mail.isConfigured()) {
             LOGGER.info("Correo al postulante omitido: SMTP no configurado asunto={}", asunto);
-            return;
+            return false;
         }
         try {
             mail.send(email, asunto, contenido);
+            return true;
         } catch (RuntimeException exception) {
             LOGGER.warn("No se pudo enviar el correo al postulante asunto={}: {}", asunto, exception.getMessage());
+            return false;
         }
     }
 }

@@ -10,8 +10,8 @@ import java.util.List;
 public record GoogleRegistrationRequest(
         @NotBlank @Size(max = 8192) String registrationToken,
         @NotBlank @Size(max = 160) String fullName,
-        @NotBlank @Size(max = 30) String identityCard,
-        @NotBlank @Size(max = 40) String phone,
+        @NotBlank @Pattern(regexp = RegistrationFormat.CEDULA, message = RegistrationFormat.CEDULA_MESSAGE) String identityCard,
+        @NotBlank @Pattern(regexp = RegistrationFormat.TELEFONO, message = RegistrationFormat.TELEFONO_MESSAGE) String phone,
         @NotBlank @Size(max = 120) String residenceArea,
         @NotBlank @Size(max = 120) String profileName,
         @NotEmpty @Size(max = 4) List<@NotBlank String> sectors,

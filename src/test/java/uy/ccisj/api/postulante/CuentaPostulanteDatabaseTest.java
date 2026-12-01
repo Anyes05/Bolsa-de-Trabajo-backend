@@ -3,10 +3,9 @@ package uy.ccisj.api.postulante;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.spy;
 
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -28,7 +27,6 @@ class CuentaPostulanteDatabaseTest {
     private static JdbcTemplate jdbc;
     private static TransactionTemplate tx;
     private static Long ofertaId;
-    private PostulanteAvisos avisos;
     private CuentaPostulanteService service;
 
     @BeforeAll
@@ -52,8 +50,7 @@ class CuentaPostulanteDatabaseTest {
 
     @BeforeEach
     void setUp() {
-        avisos = mock(PostulanteAvisos.class);
-        service = new CuentaPostulanteService(jdbc, avisos);
+        service = new CuentaPostulanteService(jdbc);
     }
 
     /** Postulante con dos perfiles: uno con CV en PDF y otro con CV manual completo, postulaciones y notificaciones. */
@@ -96,8 +93,8 @@ class CuentaPostulanteDatabaseTest {
         return jdbc.queryForObject(sql, Long.class, args);
     }
 
-    private void eliminar(String email, String confirmacion) {
-        tx.executeWithoutResult(status -> service.eliminar(email, confirmacion));
+    private CuentaPostulanteService.CuentaEliminada eliminar(String email, String confirmacion) {
+        return tx.execute(status -> service.eliminar(email, confirmacion));
     }
 
     @Test
@@ -105,7 +102,7 @@ class CuentaPostulanteDatabaseTest {
         Long[] ana = postulanteCompleto("ana-baja@example.test");
         Long[] otro = postulanteCompleto("otro-queda@example.test");
 
-        eliminar("Ana-Baja@Example.test", "ELIMINAR");
+        var eliminada = eliminar("Ana-Baja@Example.test", "ELIMINAR");
 
         assertThat(contar("SELECT count(*) FROM usuarios WHERE id = ?", ana[0])).isZero();
         assertThat(contar("SELECT count(*) FROM postulantes WHERE id = ?", ana[1])).isZero();
@@ -127,7 +124,7 @@ class CuentaPostulanteDatabaseTest {
         assertThat(contar("SELECT count(*) FROM experiencias_laborales WHERE cv_id = ?", otro[5])).isOne();
         assertThat(contar("SELECT count(*) FROM postulaciones WHERE oferta_id = ?", ofertaId)).isOne();
         assertThat(contar("SELECT count(*) FROM notificaciones WHERE usuario_id = ?", otro[0])).isOne();
-        verify(avisos).cuentaEliminada("ana-baja@example.test", "Ana Pérez");
+        assertThat(eliminada).isEqualTo(new CuentaPostulanteService.CuentaEliminada("ana-baja@example.test", "Ana Pérez"));
 
         // El correo, la cédula y la cuenta de Google quedan libres para un registro nuevo.
         Long[] deNuevo = postulanteCompleto("ana-baja@example.test");
@@ -137,9 +134,13 @@ class CuentaPostulanteDatabaseTest {
     @Test
     void siAlgoFallaNoSeBorraNada() {
         Long[] luis = postulanteCompleto("luis-rollback@example.test");
-        doThrow(new IllegalStateException("falla")).when(avisos).cuentaEliminada(any(), any());
+        // La base falla en el último paso (borrar el usuario): todo lo anterior tiene que deshacerse.
+        JdbcTemplate falla = spy(jdbc);
+        doThrow(new IllegalStateException("falla")).when(falla).update(eq("DELETE FROM usuarios WHERE id = ?"), any(Object[].class));
+        var conFalla = new CuentaPostulanteService(falla);
 
-        assertThatThrownBy(() -> eliminar("luis-rollback@example.test", "ELIMINAR")).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> conFalla.eliminar("luis-rollback@example.test", "ELIMINAR")))
+                .isInstanceOf(IllegalStateException.class);
 
         assertThat(contar("SELECT count(*) FROM usuarios WHERE id = ?", luis[0])).isOne();
         assertThat(contar("SELECT count(*) FROM cvs WHERE postulante_id = ?", luis[1])).isEqualTo(2);
@@ -156,7 +157,6 @@ class CuentaPostulanteDatabaseTest {
                             error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
         }
         assertThat(contar("SELECT count(*) FROM usuarios WHERE id = ?", eva[0])).isOne();
-        verify(avisos, never()).cuentaEliminada(any(), any());
     }
 
     @Test

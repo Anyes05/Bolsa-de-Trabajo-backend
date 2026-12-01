@@ -57,11 +57,10 @@ class PostulanteAvisosTest {
     }
 
     @Test
-    void cuentaEliminadaAvisaPorCorreoAlConfirmar() {
+    void cuentaEliminadaEnviaElAvisoEnElMomentoEInformaQueSalio() {
         when(mail.isConfigured()).thenReturn(true);
 
-        avisos.cuentaEliminada("ana@example.test", "Ana");
-        confirmar();
+        assertThat(avisos.cuentaEliminada("ana@example.test", "Ana")).isTrue();
 
         ArgumentCaptor<MailTemplate.Content> contenido = ArgumentCaptor.forClass(MailTemplate.Content.class);
         verify(mail).send(eq("ana@example.test"), eq("CCISJ — Tu cuenta fue eliminada"), contenido.capture());
@@ -72,7 +71,7 @@ class PostulanteAvisosTest {
     void sinCorreoConfiguradoNoIntentaEnviar() {
         when(mail.isConfigured()).thenReturn(false);
 
-        avisos.enviar("ana@example.test", "Asunto", MailTemplate.simple("Título", "Hola"));
+        assertThat(avisos.enviar("ana@example.test", "Asunto", MailTemplate.simple("Título", "Hola"))).isFalse();
 
         verify(mail, never()).send(any(), any(), any(MailTemplate.Content.class));
     }
@@ -82,7 +81,7 @@ class PostulanteAvisosTest {
         when(mail.isConfigured()).thenReturn(true);
         doThrow(new IllegalStateException("SMTP caído")).when(mail).send(any(), any(), any(MailTemplate.Content.class));
 
-        avisos.enviar("ana@example.test", "Asunto", MailTemplate.simple("Título", "Hola"));
+        assertThat(avisos.enviar("ana@example.test", "Asunto", MailTemplate.simple("Título", "Hola"))).isFalse();
 
         verify(mail).send(eq("ana@example.test"), eq("Asunto"), any(MailTemplate.Content.class));
     }

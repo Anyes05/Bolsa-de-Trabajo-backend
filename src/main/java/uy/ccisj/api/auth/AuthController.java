@@ -64,13 +64,15 @@ public class AuthController {
     public RegistrationAvailability availability(@Valid @RequestBody RegistrationAvailabilityRequest request,
             HttpServletRequest http) {
         rateLimit.assertPublicAllowed(http, "availability");
-        return new RegistrationAvailability(false, false);
+        return authService.registrationAvailability(request.email(), request.identityCard());
     }
 
     public record RegistrationAvailabilityRequest(
             @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email
             @jakarta.validation.constraints.Size(max = 254) String email,
-            @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 30) String identityCard) {}
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp = RegistrationFormat.CEDULA, message = RegistrationFormat.CEDULA_MESSAGE)
+            String identityCard) {}
 
     public record RegistrationAvailability(boolean emailExists, boolean identityCardExists) {}
 

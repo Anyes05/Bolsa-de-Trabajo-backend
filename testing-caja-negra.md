@@ -48,9 +48,9 @@ Particularidades de Windows:
 
 ### Resultado
 
-**81 casos ejecutados, 81 aprobados**, todos en la ejecución completa de `mvn verify`:
-628 tests en total, 0 fallos y 1 omitido a propósito (el reset destructivo). Cobertura del
-backend con todas las pruebas: 100% de líneas (4053/4053) y de ramas (1809/1809).
+**87 casos ejecutados, 87 aprobados**, todos en la ejecución completa de `mvn verify`:
+635 tests en total, 0 fallos y 1 omitido a propósito (el reset destructivo). Cobertura del
+backend con todas las pruebas: 100% de líneas (4061/4061) y de ramas (1815/1815).
 
 ## Casos de prueba
 
@@ -62,7 +62,7 @@ backend con todas las pruebas: 100% de líneas (4053/4053) y de ramas (1809/1809
 | CN-API-02 | VL | Clave de 7 / 8 / 72 / 73 caracteres | 400 / 201 / 201 / 400 | ✅ |
 | CN-API-02 | PE inválidas | Clave sin mayúscula, sin minúscula, sin número o sin carácter especial | 400 en cada caso | ✅ |
 | CN-API-03 | VL | 0 / 1 / 4 / 5 rubros elegidos | 400 / 201 / 201 / 400 | ✅ |
-| CN-API-04 | PE inválidas | Sin aceptar términos; correo mal formado; correo ya registrado | 400; 400; 409 con un mensaje genérico que no revela si el correo existe | ✅ |
+| CN-API-04 | PE inválidas | Sin aceptar términos; correo mal formado; correo ya registrado | 400; 400; 409 con un mensaje que explica que el correo ya tiene cuenta, sin repetir el correo | ✅ |
 | CN-API-05 | PE | Ingreso correcto; clave incorrecta; rol equivocado; usuario inexistente; identificador vacío; sin rol | 200; 401; 401; 401; 400; 400 | ✅ |
 | CN-API-06 | TE | 5 intentos fallidos desde el mismo cliente, y luego un 6.º intento (incluso con la clave correcta) | Los 5 primeros dan 401; el 6.º da 429 (bloqueado) | ✅ |
 | CN-API-06b | TE, PE inválida | Los mismos 5 fallos desde un cliente, cambiando `X-Forwarded-For` en cada intento | El 6.º intento igual da 429: el encabezado falso no saltea el límite (corrección del hallazgo 1) | ✅ |
@@ -156,14 +156,16 @@ Resultado esperado:
 | CN-API-26 | PE | Bolsa del socio ordenada por nombre o recientes, con filtros de rubro, disponibilidad y libreta; orden inválido | 200 con página en cada combinación; orden inválido da 400 | ✅ |
 | CN-API-27 | PE, TD | Exportación de Caja sin estados y con todos los estados; oferta por id como admin, socio dueño, otro socio y anónimo | Vacía / encuentra al socio; 200, 200, 404, 401 | ✅ |
 
-### Bienvenida y eliminación de la cuenta del postulante (RF-05) — `CuentaPostulanteCajaNegraTest`
+### Bienvenida, eliminación de la cuenta y avisos de duplicados (RF-03 y RF-05) — `CuentaPostulanteCajaNegraTest`
 
 | ID | Técnica | Entrada | Resultado esperado | Obtenido |
 |---|---|---|---|---|
-| CN-API-28 | TE | Postulante con CV y postulación elimina su cuenta; después usa el token, ingresa con su clave, el socio consulta la oferta, el CV y el aviso de resultado, el admin lo busca, y se registra de nuevo con el mismo correo y cédula | 204; 401; 401; el socio ve 0 postulaciones, CV y aviso dan 404; el admin ve 0 perfiles; el nuevo registro da 201 | ✅ |
+| CN-API-28 | TE | Postulante con CV y postulación elimina su cuenta; después usa el token, ingresa con su clave, el socio consulta la oferta, el CV y el aviso de resultado, el admin lo busca, y se registra de nuevo con el mismo correo y cédula | 200 (informa si salió el correo de aviso); 401; 401; el socio ve 0 postulaciones, CV y aviso dan 404; el admin ve 0 perfiles; el nuevo registro da 201 | ✅ |
 | CN-API-29 | PE inválidas | Confirmación `""` / `eliminar` / `ELIMINAR ` / `BORRAR` / sin campo | 400 en cada caso y la cuenta sigue activa | ✅ |
 | CN-API-30 | TD | Eliminar la cuenta como anónimo, socio y admin | 401 / 403 / 403, y el socio y el admin siguen ingresando | ✅ |
 | CN-API-31 | PE | Registro de un postulante nuevo | Tiene 1 notificación de bienvenida, sin leer | ✅ |
+| CN-API-32 | PE | Verificación del paso 1 con datos libres, con un correo ya registrado (en mayúsculas) y con una cédula ya registrada escrita con puntos y guion; registro con esa cédula | Ambos libres; correo repetido; cédula repetida; 409 que explica que la cédula ya tiene cuenta | ✅ |
+| CN-API-33 | VL, PE inválidas | Cédula de 5 y de 9 números, o con una letra; teléfono de 7 números o con una letra | 400 con un mensaje claro sobre la cédula o el teléfono | ✅ |
 
 ## Hallazgos
 

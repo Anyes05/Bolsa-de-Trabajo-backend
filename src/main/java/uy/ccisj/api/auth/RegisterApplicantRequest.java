@@ -10,8 +10,8 @@ import java.util.List;
 
 public record RegisterApplicantRequest(
         @NotBlank @Size(max = 160) String fullName,
-        @NotBlank @Size(max = 30) String identityCard,
-        @NotBlank @Size(max = 40) String phone,
+        @NotBlank @Pattern(regexp = RegistrationFormat.CEDULA, message = RegistrationFormat.CEDULA_MESSAGE) String identityCard,
+        @NotBlank @Pattern(regexp = RegistrationFormat.TELEFONO, message = RegistrationFormat.TELEFONO_MESSAGE) String phone,
         @NotBlank @Email @Size(max = 254) String email,
         @NotBlank @Pattern(regexp = PasswordPolicy.REGEX, message = PasswordPolicy.MESSAGE) String password,
         @NotBlank @Size(max = 120) String residenceArea,

@@ -200,10 +200,9 @@ public class AuthService {
     }
 
     private void rejectIfTaken(String email, String identityCard) {
-        var availability = registrationAvailability(email, identityCard);
-        if (availability.emailExists() || availability.identityCardExists()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se pudo completar el registro. Revisá los datos o iniciá sesión.");
+        String message = duplicateMessage(registrationAvailability(email, identityCard));
+        if (message != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, message);
         }
     }
 
@@ -217,11 +216,29 @@ public class AuthService {
                 user.isDebeCambiarPassword());
     }
 
+    /** Mensaje para el usuario si el correo o la cédula ya tienen cuenta; null si ambos están libres. */
+    static String duplicateMessage(AuthController.RegistrationAvailability availability) {
+        if (availability.emailExists() && availability.identityCardExists()) {
+            return "Ya existe una cuenta con este correo y esta cédula. Si es tuya, iniciá sesión.";
+        }
+        if (availability.emailExists()) {
+            return "Ya existe una cuenta con este correo. Si es tuya, iniciá sesión o usá otro correo.";
+        }
+        if (availability.identityCardExists()) {
+            return "Ya existe una cuenta con esta cédula. Si es tuya, iniciá sesión con el correo que registraste.";
+        }
+        return null;
+    }
+
     public AuthController.RegistrationAvailability registrationAvailability(String email, String identityCard) {
         boolean emailExists = userRepository.existsByEmailIgnoreCase(email.trim());
-        boolean identityCardExists = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM postulantes WHERE cedula_identidad = ?)",
-                Boolean.class, identityCard));
+        // Se comparan solo los números: "4.876.543-2" y "48765432" son la misma cédula.
+        String digits = identityCard.replaceAll("\\D", "");
+        boolean identityCardExists = Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM postulantes
+                                WHERE cedula_identidad = ?
+                                   OR (? <> '' AND regexp_replace(cedula_identidad, '\\D', '', 'g') = ?))
+                """, Boolean.class, identityCard, digits, digits));
         return new AuthController.RegistrationAvailability(emailExists, identityCardExists);
     }
 

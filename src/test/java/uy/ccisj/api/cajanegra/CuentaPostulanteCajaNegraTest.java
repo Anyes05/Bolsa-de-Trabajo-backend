@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** CN-API-28 a CN-API-31: bienvenida y eliminación de la cuenta por el propio postulante (RF-05). */
+/** CN-API-28 a CN-API-33: bienvenida, eliminación de la cuenta y avisos de duplicados en el registro (RF-03 y RF-05). */
 @DisplayName("Caja negra API — bienvenida y eliminación de la cuenta del postulante (RF-05)")
 class CuentaPostulanteCajaNegraTest extends ApiCajaNegraBase {
     private static final String RUTA = "/postulante/cuenta";
@@ -36,7 +36,10 @@ class CuentaPostulanteCajaNegraTest extends ApiCajaNegraBase {
                 Map.of("perfilId", perfilId), token).status()).isEqualTo(201);
         JsonNode recibida = enviar("GET", "/socio/ofertas/" + ofertaId + "/postulaciones", null, socio.token()).cuerpo().get(0);
 
-        assertThat(enviar("DELETE", RUTA, CONFIRMA, token).status()).isEqualTo(204);
+        Respuesta baja = enviar("DELETE", RUTA, CONFIRMA, token);
+        assertThat(baja.status()).isEqualTo(200);
+        // Sin servidor de correo en las pruebas, la baja se confirma igual e informa que el aviso no salió.
+        assertThat(baja.cuerpo().get("correoEnviado").asBoolean()).isFalse();
 
         // La sesión y la clave dejan de servir.
         assertThat(enviar("GET", "/postulante/perfiles", null, token).status()).isEqualTo(401);
@@ -90,5 +93,57 @@ class CuentaPostulanteCajaNegraTest extends ApiCajaNegraBase {
         assertThat(notificaciones).hasSize(1);
         assertThat(notificaciones.get(0).get("titulo").asText()).contains("bienvenida");
         assertThat(notificaciones.get(0).get("leida").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("CN-API-32 Partición de equivalencia: el paso 1 del registro avisa qué dato ya tiene cuenta")
+    void disponibilidadInformaDuplicados() {
+        String email = unico("duplicado") + "@example.test";
+        Map<String, Object> registro = new HashMap<>(registroValido(email));
+        assertThat(enviar("POST", "/auth/register", registro, null).status()).isEqualTo(201);
+        String cedula = (String) registro.get("identityCard");
+        // La misma cédula escrita con puntos y guion cuenta como repetida.
+        String cedulaConFormato = cedula.substring(0, 1) + "." + cedula.substring(1, 4) + "." + cedula.substring(4, 7) + "-" + cedula.substring(7);
+        String ruta = "/auth/register/availability";
+
+        JsonNode libres = enviar("POST", ruta, Map.of("email", unico("libre") + "@example.test", "identityCard", cedulaUnica()), null).cuerpo();
+        assertThat(libres.get("emailExists").asBoolean()).isFalse();
+        assertThat(libres.get("identityCardExists").asBoolean()).isFalse();
+
+        JsonNode correo = enviar("POST", ruta, Map.of("email", email.toUpperCase(), "identityCard", cedulaUnica()), null).cuerpo();
+        assertThat(correo.get("emailExists").asBoolean()).isTrue();
+        assertThat(correo.get("identityCardExists").asBoolean()).isFalse();
+
+        JsonNode cedulaRepetida = enviar("POST", ruta, Map.of("email", unico("otro") + "@example.test", "identityCard", cedulaConFormato), null).cuerpo();
+        assertThat(cedulaRepetida.get("emailExists").asBoolean()).isFalse();
+        assertThat(cedulaRepetida.get("identityCardExists").asBoolean()).isTrue();
+
+        // Si igual se intenta registrar, el mensaje dice cuál es el dato repetido.
+        registro.put("email", unico("otro") + "@example.test");
+        registro.put("identityCard", cedulaConFormato);
+        Respuesta repetida = enviar("POST", "/auth/register", registro, null);
+        assertThat(repetida.status()).isEqualTo(409);
+        assertThat(repetida.texto("detail")).isEqualTo(
+                "Ya existe una cuenta con esta cédula. Si es tuya, iniciá sesión con el correo que registraste.");
+    }
+
+    @ParameterizedTest(name = "cédula \"{0}\" y teléfono \"{1}\" → {2}")
+    @org.junit.jupiter.params.provider.CsvSource({
+        "12345,099123456,La cédula debe tener entre 6 y 8 números. Podés escribirla con o sin puntos y guion.",
+        "123456789,099123456,La cédula debe tener entre 6 y 8 números. Podés escribirla con o sin puntos y guion.",
+        "4.876.54A-2,099123456,La cédula debe tener entre 6 y 8 números. Podés escribirla con o sin puntos y guion.",
+        "48765432,0991234,'El teléfono debe tener entre 8 y 15 números, por ejemplo 099123456.'",
+        "48765432,099-12x-456,'El teléfono debe tener entre 8 y 15 números, por ejemplo 099123456.'",
+    })
+    @DisplayName("CN-API-33 Valores límite: formato de cédula (6 a 8 números) y teléfono (8 a 15 números)")
+    void formatoDeCedulaYTelefono(String cedula, String telefono, String mensaje) {
+        Map<String, Object> registro = new HashMap<>(registroValido(unico("formato") + "@example.test"));
+        registro.put("identityCard", cedula);
+        registro.put("phone", telefono);
+
+        Respuesta respuesta = enviar("POST", "/auth/register", registro, null);
+
+        assertThat(respuesta.status()).isEqualTo(400);
+        assertThat(respuesta.texto("detail")).isEqualTo(mensaje);
     }
 }

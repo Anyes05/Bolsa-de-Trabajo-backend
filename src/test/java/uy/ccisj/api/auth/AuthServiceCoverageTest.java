@@ -139,17 +139,30 @@ class AuthServiceCoverageTest {
     @Test
     void registroRechazaCedulaYaUsadaAunqueElEmailEsteLibre() {
         when(users.existsByEmailIgnoreCase("Ana@Example.test")).thenReturn(false);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"))).thenReturn(true);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"), eq("12345678"), eq("12345678"))).thenReturn(true);
 
         var error = assertThrows(ResponseStatusException.class, () -> auth.registerApplicant(registro(List.of("Comercio"))));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        assertEquals("Ya existe una cuenta con esta cédula. Si es tuya, iniciá sesión con el correo que registraste.",
+                error.getReason());
         verify(jdbc, never()).update(any(PreparedStatementCreator.class), any(KeyHolder.class));
     }
 
     @Test
+    void mensajeDeDuplicadoSegunElDatoRepetido() {
+        assertEquals("Ya existe una cuenta con este correo y esta cédula. Si es tuya, iniciá sesión.",
+                AuthService.duplicateMessage(new AuthController.RegistrationAvailability(true, true)));
+        assertEquals("Ya existe una cuenta con este correo. Si es tuya, iniciá sesión o usá otro correo.",
+                AuthService.duplicateMessage(new AuthController.RegistrationAvailability(true, false)));
+        assertEquals("Ya existe una cuenta con esta cédula. Si es tuya, iniciá sesión con el correo que registraste.",
+                AuthService.duplicateMessage(new AuthController.RegistrationAvailability(false, true)));
+        assertNull(AuthService.duplicateMessage(new AuthController.RegistrationAvailability(false, false)));
+    }
+
+    @Test
     void registroFallaSiLaBaseNoDevuelveIdentificador() {
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"))).thenReturn(false);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"), eq("12345678"), eq("12345678"))).thenReturn(false);
 
         var error = assertThrows(IllegalStateException.class, () -> auth.registerApplicant(registro(List.of("Comercio"))));
 
@@ -158,7 +171,7 @@ class AuthServiceCoverageTest {
 
     @Test
     void registroRechazaRubrosInexistentesOInactivos() {
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"))).thenReturn(false);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"), eq("12345678"), eq("12345678"))).thenReturn(false);
         when(jdbc.update(any(PreparedStatementCreator.class), any(KeyHolder.class))).thenAnswer(invocation -> {
             ((GeneratedKeyHolder) invocation.getArgument(1)).getKeyList().add(Map.of("id", 10L));
             return 1;
@@ -176,7 +189,7 @@ class AuthServiceCoverageTest {
     @Test
     void registroGoogleRechazaSubjectYaVinculado() {
         var identity = new GoogleTokenVerifier.GoogleIdentity("sub-1", "ana@gmail.com", "Ana", null, true);
-        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"))).thenReturn(false);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq("12345678"), eq("12345678"), eq("12345678"))).thenReturn(false);
         when(users.findByGoogleSubject("sub-1")).thenReturn(Optional.of(new User("otra@gmail.com", null, "h", Role.POSTULANTE)));
 
         var error = assertThrows(ResponseStatusException.class, () -> auth.registerGoogleApplicant(registroGoogle(), identity));

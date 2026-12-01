@@ -17,15 +17,14 @@ public class CuentaPostulanteService {
     static final String CONFIRMACION = "ELIMINAR";
 
     private final JdbcTemplate jdbc;
-    private final PostulanteAvisos avisos;
 
-    public CuentaPostulanteService(JdbcTemplate jdbc, PostulanteAvisos avisos) {
+    public CuentaPostulanteService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-        this.avisos = avisos;
     }
 
+    /** Borra la cuenta y devuelve el correo y el nombre, para avisarle una vez confirmada la baja. */
     @Transactional
-    public void eliminar(String email, String confirmacion) {
+    public CuentaEliminada eliminar(String email, String confirmacion) {
         if (!CONFIRMACION.equals(confirmacion)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Para eliminar la cuenta escribí ELIMINAR");
         }
@@ -55,8 +54,10 @@ public class CuentaPostulanteService {
         jdbc.update("DELETE FROM postulantes WHERE id = ?", cuenta.postulanteId());
         jdbc.update("DELETE FROM notificaciones WHERE usuario_id = ?", cuenta.usuarioId());
         jdbc.update("DELETE FROM usuarios WHERE id = ?", cuenta.usuarioId());
-        avisos.cuentaEliminada(cuenta.email(), cuenta.nombre());
+        return new CuentaEliminada(cuenta.email(), cuenta.nombre());
     }
+
+    public record CuentaEliminada(String email, String nombre) {}
 
     private record Cuenta(Long usuarioId, Long postulanteId, String email, String nombre) {}
 }

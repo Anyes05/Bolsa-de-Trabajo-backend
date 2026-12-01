@@ -103,17 +103,15 @@ class AuthControllersCoverageTest {
     }
 
     @Test
-    void disponibilidadNuncaRevelaSiElEmailOLaCedulaExisten() {
+    void disponibilidadInformaDuplicadosConLimitePorIp() {
         var request = new AuthController.RegistrationAvailabilityRequest("ana@example.test", "12345678");
         assertEquals("ana@example.test", request.email());
         assertEquals("12345678", request.identityCard());
+        var esperado = new AuthController.RegistrationAvailability(false, true);
+        when(authService.registrationAvailability("ana@example.test", "12345678")).thenReturn(esperado);
 
-        var respuesta = controller.availability(request, http);
-
-        assertFalse(respuesta.emailExists());
-        assertFalse(respuesta.identityCardExists());
+        assertSame(esperado, controller.availability(request, http));
         verify(rateLimit).assertPublicAllowed(http, "availability");
-        verifyNoInteractions(authService);
     }
 
     @Test
