@@ -1,7 +1,51 @@
 # Hallazgos SAST / SCA — backend
 
-Corrida local del **2026-11-23, ~22:45 (America/Montevideo)**. No entra al CI.
+Última corrida local: **2026-11-30, ~20:58 (America/Montevideo)**, sobre `dead3b3` (master), con **Spring Boot 3.5.16**. No entra al CI.
+La corrida del 2026-11-23 (Boot 3.3.3) queda abajo como histórico.
 Frontend (ESLint, npm audit, Trivy del lockfile, ZAP): `Bolsa-de-Trabajo-frontend/scripts/seguridad/HALLAZGOS.md`.
+
+## Corrida del 2026-11-30
+
+| Escaneo | Herramienta | Alcance | Resultado | Antes (23/11, Boot 3.3.3) |
+| --- | --- | --- | --- | --- |
+| SAST | PMD 7.7.0, `category/java/security.xml`, `-Psast`, JDK 17.0.12 | `src/main/java` | **0 violaciones** (`out/sast-pmd.xml`, 20:57:56) | 0 |
+| SCA | Trivy 0.76.2 `fs` vuln + secret (base bajada en la corrida) | `pom.xml` | **38 CVE: 8 critical, 13 high, 17 medium, 0 low. 0 secretos** | 140 (12 critical, 54 high) |
+| SCA | `mvn dependency:list` + OSV.dev querybatch | 164 jars `compile`/`runtime` | **13 artefactos con GHSA (30 avisos)** | 27 de 165 |
+
+DAST: ver el informe del frontend. El 30/11 a las 21:52, ZAP contra `https://ccisj.cloud-ip.cc`: **0 FAIL, 7 WARN, 61 PASS**, sin alertas High. Ya no aparece la versión de Nginx.
+
+`sca.ps1` se cortaba después de la primera línea de Trivy: Trivy escribe `INFO` en stderr y, con `$ErrorActionPreference = "Stop"`, PowerShell lo tomaba como error. Las dos llamadas a Trivy ahora corren con `Continue`. El resto del script no cambió.
+
+La subida a Boot 3.5.16 bajó Trivy de 140 a 38 y OSV de 27 a 13. Lo que queda son, sobre todo, parches **más nuevos que los del BOM de 3.5.16** y cuatro versiones fijadas a mano en el `pom`.
+
+### SCA — por artefacto
+
+| Artefacto | Viene de | OSV | Trivy (sev. más alta) | Arreglado en | Lectura |
+| --- | --- | --- | --- | --- | --- |
+| `tomcat-embed-core` 10.1.55 | BOM de Boot | 7 | 5 CRITICAL, 1 HIGH, 1 MEDIUM | 10.1.56 – 10.1.59 | Los critical son bypass en autenticación **DIGEST** y **FORM**, validación SNI en HTTP/2, constraints y logs. La API usa JWT propio, sin `formLogin`/`httpBasic`, y TLS lo termina Nginx. Igual es el servidor HTTP del proceso: **subir**. |
+| `spring-webmvc` 6.2.19 | BOM de Boot | 2 | 2 CRITICAL | 7.0.9 (Spring 7 / Boot 4) | CVE-2026-47884 (RCE vía `XsltView`) y CVE-2026-47890 (SSE con fragmentos). **No se usan:** ni `XsltView` ni `SseEmitter` en `src/main`. Sin parche en la línea 6.2. |
+| `netty-handler` 4.1.135.Final | `netty-nio-client` del AWS SDK (runtime) | 2 | 1 CRITICAL, 1 MEDIUM | 4.1.137.Final | Bypass de ruteo SNI. Netty es el cliente **asíncrono** de AWS; la app usa el cliente S3 síncrono. Bajo impacto. |
+| `netty-codec-http` / `-http2` / `netty-codec` 4.1.135.Final | Igual | 8 + 2 + 1 | HIGH (SPDY, HTTP/2, bzip2) | 4.1.136 – 4.1.137 | Mismo caso: lado servidor de Netty, que la app no levanta. |
+| `jackson-databind` / `jackson-core` 2.21.4 | BOM de Boot | 9 + 2 | HIGH (DoS) y MEDIUM (`@JsonView`, `@JsonUnwrapped`, SSRF por DNS, path) | 2.21.7 | **Aplica:** la API deserializa JSON de clientes. Subir dentro de 2.21. |
+| `postgresql` 42.7.3 | **Fijado en el `pom`** (`postgresql.version`) | 1 | HIGH CVE-2026-42198 | 42.7.11 | DoS del cliente con un servidor SCRAM malicioso. La base es propia; igual sale gratis subir la propiedad. |
+| `guava` 33.1.0-jre | `google-api-client` 2.7.2 | 1 | HIGH CVE-2026-102554 | 33.7.2 | DoS al deserializar. La app no deserializa con Guava. |
+| `poi-ooxml` 5.3.0 | **Fijado en el `pom`** | 1 | MEDIUM CVE-2025-31672 | 5.4.0 | **Aplica:** el padrón de socios se importa desde Excel (`PadronExcelParser`). Subir. |
+| `commons-lang3` 3.17.0 | BOM de Boot | 1 | MEDIUM CVE-2025-48924 | 3.18.0 | Recursión en `ClassUtils.getClass`. No se llama con input externo. |
+| `log4j-api` 2.24.3 | BOM de Boot (el log es Logback) | 1 | MEDIUM CVE-2026-49844 | 2.25.5 | Salida JSON de log4j. No se usa. |
+
+Ya no aparecen `spring-security-*`, `spring-boot*`, `spring-core`, `spring-web`, `spring-expression`, `spring-data-commons`, `logback-core`, `micrometer-core` ni `netty-common`.
+
+### Qué se podría hacer (no se aplicó)
+
+- Subir **`postgresql.version`** a 42.7.11 y **`poi-ooxml`** a 5.4.0 en el `pom`. Son patch o minor y están fijados a mano.
+- Tomcat, Jackson y Netty: esperar el próximo patch de Boot 3.5.x o fijar `tomcat.version` / `jackson-bom.version` / `netty.version` en el `pom`. Fijarlos a mano rompe la regla del 23/11 de dejar que suban con el parent.
+- `spring-webmvc`: solo se cierra con Spring 7 (Boot 4). No aplica a este código.
+
+---
+
+# Corrida del 2026-11-23 (histórico)
+
+Corrida local del **2026-11-23, ~22:45 (America/Montevideo)**, con Spring Boot 3.3.3.
 
 ## Qué se ejecutó
 

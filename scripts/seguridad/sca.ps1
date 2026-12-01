@@ -6,8 +6,11 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 if (Get-Command trivy -ErrorAction SilentlyContinue) {
   Write-Host "SCA Trivy (backend)..."
+  # Trivy escribe sus mensajes INFO en stderr; con "Stop" PowerShell los toma como error.
+  $ErrorActionPreference = "Continue"
   trivy fs --scanners vuln,secret --format table $repo
   trivy fs --format json -o (Join-Path $out "sca-trivy.json") $repo
+  $ErrorActionPreference = "Stop"
   Write-Host "Trivy listo: $out\sca-trivy.json"
 } else {
   Write-Host "Trivy no está en PATH; SCA con lista Maven + OSV.dev."
