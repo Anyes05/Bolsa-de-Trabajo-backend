@@ -31,8 +31,8 @@ public class Postulacion {
     @JoinColumn(name = "oferta_id", nullable = false)
     private OfertaEmpleo oferta;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "perfil_laboral_id")
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "perfil_laboral_id", nullable = false)
     private PerfilLaboral perfilLaboral;
 
     @ManyToOne(fetch = FetchType.LAZY)

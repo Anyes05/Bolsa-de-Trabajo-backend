@@ -1,0 +1,93 @@
+package uy.ccisj.api.cajanegra;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** CN-API-34 y CN-API-35: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
+@DisplayName("Caja negra API — facturación e importación del padrón")
+class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
+
+    private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    @Test
+    @DisplayName("CN-API-34 Facturar dos veces el mismo período no duplica cuotas")
+    void facturacionNoDuplicaCuotas() {
+        String admin = tokenAdmin();
+        crearSocio(admin, cedulaUnica());
+        // Un año propio de esta prueba, para que la tarifa y el período no dependan de otras pruebas.
+        Map<String, Object> tarifa = Map.of("anio", 2031, "montoBase", 500, "diaVencimiento", 10);
+        assertThat(enviar("PUT", "/admin/tarifas", tarifa, admin).status()).isEqualTo(200);
+        Map<String, Object> periodo = Map.of("periodo", "2031-03-01");
+
+        Respuesta primera = enviar("POST", "/admin/tarifas/facturacion", periodo, admin);
+        assertThat(primera.status()).isEqualTo(201);
+        int activos = primera.cuerpo().get("sociosActivos").asInt();
+        assertThat(activos).isPositive();
+        assertThat(primera.cuerpo().get("cuotasGeneradas").asInt() + primera.cuerpo().get("cuotasExistentes").asInt())
+                .isEqualTo(activos);
+
+        // Transición de estados: el período ya facturado queda igual si la tarea vuelve a ejecutarse.
+        Respuesta segunda = enviar("POST", "/admin/tarifas/facturacion", periodo, admin);
+        assertThat(segunda.status()).isEqualTo(201);
+        assertThat(segunda.cuerpo().get("cuotasGeneradas").asInt()).isZero();
+        assertThat(segunda.cuerpo().get("cuotasExistentes").asInt()).isEqualTo(activos);
+    }
+
+    @Test
+    @DisplayName("CN-API-35 Importación del padrón: la vista previa no crea socios y omite filas repetidas o sin razón social")
+    void importacionDelPadron() throws IOException {
+        String admin = tokenAdmin();
+        String bps = "9" + String.format("%08d", Long.parseLong(cedulaUnica()) % 100_000_000L);
+        String rut = "21" + bps + "0";
+        byte[] excel = padron(List.of(
+                List.of("Importada " + unico("cn"), rut, bps, unico("padron") + "@example.test"),
+                List.of("Repetida " + unico("cn"), "", bps, ""),
+                List.of("", "", "", unico("sinrazon") + "@example.test")));
+
+        // Particiones de equivalencia: una fila válida, una con el BPS repetido en el Excel y una sin razón social.
+        Respuesta vista = subirArchivo("/admin/socios/importacion/preview", admin, "padron.xlsx", XLSX, excel, Map.of());
+        assertThat(vista.status()).isEqualTo(200);
+        assertThat(vista.cuerpo().at("/resumen/importables").asInt()).isEqualTo(1);
+        assertThat(vista.cuerpo().at("/resumen/duplicados").asInt()).isEqualTo(1);
+        assertThat(vista.cuerpo().at("/resumen/errores").asInt()).isEqualTo(1);
+        assertThat(vista.cuerpo().at("/resumen/creados").asInt()).isZero();
+
+        Respuesta importacion = subirArchivo("/admin/socios/importacion", admin, "padron.xlsx", XLSX, excel, Map.of());
+        assertThat(importacion.status()).isEqualTo(200);
+        assertThat(importacion.cuerpo().at("/resumen/creados").asInt()).isEqualTo(1);
+        assertThat(importacion.cuerpo().get("omitidas")).hasSize(2);
+
+        // Volver a importar el mismo archivo no crea el socio otra vez: su BPS ya existe.
+        Respuesta repetida = subirArchivo("/admin/socios/importacion", admin, "padron.xlsx", XLSX, excel, Map.of());
+        assertThat(repetida.cuerpo().at("/resumen/creados").asInt()).isZero();
+        assertThat(repetida.cuerpo().at("/resumen/duplicados").asInt()).isEqualTo(2);
+    }
+
+    private static byte[] padron(List<List<String>> filas) throws IOException {
+        try (XSSFWorkbook libro = new XSSFWorkbook(); ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
+            Sheet hoja = libro.createSheet("Padrón");
+            Row encabezado = hoja.createRow(0);
+            String[] columnas = {"Razón social", "RUT", "BPS", "Mail"};
+            for (int i = 0; i < columnas.length; i++) {
+                encabezado.createCell(i).setCellValue(columnas[i]);
+            }
+            for (int f = 0; f < filas.size(); f++) {
+                Row fila = hoja.createRow(f + 1);
+                for (int c = 0; c < filas.get(f).size(); c++) {
+                    fila.createCell(c).setCellValue(filas.get(f).get(c));
+                }
+            }
+            libro.write(salida);
+            return salida.toByteArray();
+        }
+    }
+}
