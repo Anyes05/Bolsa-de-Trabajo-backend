@@ -51,6 +51,16 @@ public class S3StorageService {
         s3Client.deleteObject(request);
     }
 
+    /** Lee el objeto completo. Se usa para la vista previa del CV, que el backend sirve desde su mismo dominio. */
+    public byte[] getObjectBytes(String key) {
+        ensureBucketConfigured();
+        var request = GetObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .build();
+        return s3Client.getObjectAsBytes(request).asByteArray();
+    }
+
     public String presignedDownloadUrl(String key, Duration duration) {
         ensureBucketConfigured();
         var getObjectRequest = GetObjectRequest.builder()

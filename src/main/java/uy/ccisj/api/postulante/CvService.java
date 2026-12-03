@@ -179,6 +179,17 @@ public class CvService {
         return new CvDownloadResponse(url);
     }
 
+    /** Contenido de un CV propio, para mostrar la vista previa sin abrir el bucket al navegador. */
+    public CvArchivo archivo(String userEmail, Long cvId) {
+        var postulante = requirePostulanteByEmail(userEmail);
+        var cv = cvRepository.findByIdAndPostulanteId(cvId, postulante.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "CV no encontrado"));
+        return new CvArchivo(storageService.getObjectBytes(cv.getRutaArchivoCv()), cv.getNombreArchivo());
+    }
+
+    public record CvArchivo(byte[] contenido, String nombreArchivo) {
+    }
+
     private Postulante requirePostulanteByEmail(String email) {
         var user = userRepository.findByEmailIgnoreCase(email)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,

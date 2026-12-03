@@ -11,6 +11,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -54,6 +58,31 @@ class PostulanteControladoresCoverageTest {
                 .andExpect(jsonPath("$.url").value("https://descarga/cv"));
 
         verify(service).deleteCv(EMAIL, 5L);
+    }
+
+    @Test
+    void cvControllerSirveElPdfPropioEnLineaSinCache() throws Exception {
+        CvService service = mock(CvService.class);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new PostulanteCvController(service)).build();
+        byte[] pdf = "%PDF-1.7".getBytes();
+        when(service.archivo(EMAIL, 5L)).thenReturn(new CvService.CvArchivo(pdf, "Mi CV ñandú.pdf"));
+        when(service.archivo(EMAIL, 6L)).thenReturn(new CvService.CvArchivo(pdf, null));
+        when(service.archivo(EMAIL, 7L)).thenReturn(new CvService.CvArchivo(pdf, "  "));
+
+        mvc.perform(get("/postulante/cvs/5/archivo").principal(auth))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andExpect(content().bytes(pdf))
+                .andExpect(header().string("Content-Disposition", startsWith("inline; filename=")))
+                .andExpect(header().string("Content-Disposition", containsString("filename*=UTF-8''Mi%20CV%20%C3%B1and%C3%BA.pdf")))
+                .andExpect(header().string("Cache-Control", "no-store, private"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"));
+        // Sin nombre guardado usa uno genérico.
+        for (String id : new String[] {"6", "7"}) {
+            mvc.perform(get("/postulante/cvs/" + id + "/archivo").principal(auth))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Content-Disposition", containsString("filename*=UTF-8''cv.pdf")));
+        }
     }
 
     @Test

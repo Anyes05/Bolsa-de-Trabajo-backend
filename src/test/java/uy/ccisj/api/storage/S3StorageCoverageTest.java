@@ -1,5 +1,6 @@
 package uy.ccisj.api.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -19,10 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -92,6 +96,20 @@ class S3StorageCoverageTest {
     }
 
     @Test
+    void leeElObjetoCompletoDelBucket() {
+        byte[] pdf = "%PDF-1.7".getBytes();
+        when(s3.getObjectAsBytes(any(GetObjectRequest.class)))
+                .thenReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), pdf));
+
+        assertArrayEquals(pdf, storage.getObjectBytes("postulantes/1/cvs/a.pdf"));
+
+        ArgumentCaptor<GetObjectRequest> request = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3).getObjectAsBytes(request.capture());
+        assertEquals("bucket-de-prueba", request.getValue().bucket());
+        assertEquals("postulantes/1/cvs/a.pdf", request.getValue().key());
+    }
+
+    @Test
     void sinBucketConfiguradoNingunaOperacionTocaS3() {
         for (String bucket : new String[] {null, "", "   "}) {
             S3StorageService sinBucket = new S3StorageService(s3, presigner, bucket);
@@ -100,6 +118,7 @@ class S3StorageCoverageTest {
                     assertThrows(IllegalStateException.class, () -> sinBucket.putObject("k", archivo)).getMessage());
             assertThrows(IllegalStateException.class, () -> sinBucket.deleteObject("k"));
             assertThrows(IllegalStateException.class, () -> sinBucket.presignedDownloadUrl("k", Duration.ofMinutes(1)));
+            assertThrows(IllegalStateException.class, () -> sinBucket.getObjectBytes("k"));
         }
         verifyNoInteractions(s3, presigner);
     }

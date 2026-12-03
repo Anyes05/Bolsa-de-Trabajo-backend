@@ -1,11 +1,13 @@
 package uy.ccisj.api.postulante;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,6 +80,23 @@ class CvServiceTest {
 
         when(cvs.findByIdAndPostulanteId(2L, 7L)).thenReturn(Optional.empty());
         assertStatus(HttpStatus.NOT_FOUND, () -> service.downloadLink("persona@example.com", 2L));
+    }
+
+    @Test
+    void entregaElContenidoSoloDeUnCvPropio() {
+        Cv cv = cv(1L, "postulantes/7/cvs/uno.pdf", 11L);
+        when(cvs.findByIdAndPostulanteId(1L, 7L)).thenReturn(Optional.of(cv));
+        byte[] pdf = "%PDF-1.7".getBytes();
+        when(storage.getObjectBytes("postulantes/7/cvs/uno.pdf")).thenReturn(pdf);
+
+        var archivo = service.archivo("persona@example.com", 1L);
+        assertSame(pdf, archivo.contenido());
+        assertEquals("cv.pdf", archivo.nombreArchivo());
+
+        // Un CV que no es del postulante (o no existe) no se lee de S3.
+        when(cvs.findByIdAndPostulanteId(2L, 7L)).thenReturn(Optional.empty());
+        assertStatus(HttpStatus.NOT_FOUND, () -> service.archivo("persona@example.com", 2L));
+        verify(storage, times(1)).getObjectBytes(anyString());
     }
 
     @Test
