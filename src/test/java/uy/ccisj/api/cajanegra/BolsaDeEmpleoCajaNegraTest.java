@@ -212,4 +212,28 @@ class BolsaDeEmpleoCajaNegraTest extends ApiCajaNegraBase {
         assertThat(enviar("GET", "/postulante/cvs", null, postulante).cuerpo()).isEmpty();
         assertThat(List.of(falso.status())).doesNotContain(500);
     }
+
+    @Test
+    @DisplayName("CN-API-18 El postulante elimina un perfil sin postulaciones; uno con postulaciones no se elimina")
+    void eliminarPerfil() {
+        Escenario e = escenario();
+        enviar("POST", "/postulante/ofertas/" + e.ofertaId() + "/postulaciones", Map.of("perfilId", e.perfilId()), e.postulante());
+        assertThat(enviar("DELETE", "/postulante/perfiles/" + e.perfilId(), null, e.postulante()).status()).isEqualTo(409);
+
+        Respuesta nuevo = enviar("POST", "/postulante/perfiles", Map.of("nombre", "Perfil temporal",
+                "disponibilidadHoraria", "FULL_TIME", "tieneVehiculo", false, "visible", true, "rubros", List.of()), e.postulante());
+        assertThat(nuevo.status()).isEqualTo(201);
+        long nuevoId = nuevo.cuerpo().get("id").asLong();
+
+        // Otro postulante no lo encuentra, y sin sesión no se puede.
+        String otro = registrarPostulante(unico("ajeno") + "@example.test");
+        assertThat(enviar("DELETE", "/postulante/perfiles/" + nuevoId, null, otro).status()).isEqualTo(404);
+        assertThat(enviar("DELETE", "/postulante/perfiles/" + nuevoId, null, null).status()).isEqualTo(401);
+
+        assertThat(enviar("DELETE", "/postulante/perfiles/" + nuevoId, null, e.postulante()).status()).isEqualTo(204);
+        assertThat(enviar("GET", "/postulante/perfiles", null, e.postulante()).cuerpo().findValuesAsText("id"))
+                .containsExactly(String.valueOf(e.perfilId()));
+        // La postulación con el otro perfil sigue intacta.
+        assertThat(enviar("GET", "/postulante/ofertas/postulaciones", null, e.postulante()).cuerpo()).hasSize(1);
+    }
 }

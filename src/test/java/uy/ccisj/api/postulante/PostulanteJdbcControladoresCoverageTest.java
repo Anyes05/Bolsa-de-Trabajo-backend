@@ -273,6 +273,52 @@ class PostulanteJdbcControladoresCoverageTest {
     }
 
     @Test
+    void perfilSeEliminaConSuCvDatosYRubrosYElPdfQuedaParaBorrarDeS3() {
+        Long perfil = perfil(anaId, "Para eliminar");
+        jdbc.update("INSERT INTO perfil_rubros (perfil_id, rubro_id) SELECT ?, id FROM rubros_empleo WHERE nombre_rubro = 'Ventas'",
+                perfil);
+        Long cv = cv(anaId, perfil, "postulantes/ana/para-eliminar.pdf", 1024L);
+        jdbc.update("INSERT INTO experiencias_laborales (cv_id, nombre_empresa, cargo, fecha_inicio) VALUES (?, 'Empresa', 'Cargo', '2020-01-01')",
+                cv);
+
+        perfiles.delete(auth(ANA), perfil);
+
+        assertThat(contar("SELECT count(*) FROM perfiles_laborales WHERE id = ?", perfil)).isZero();
+        assertThat(contar("SELECT count(*) FROM perfil_rubros WHERE perfil_id = ?", perfil)).isZero();
+        assertThat(contar("SELECT count(*) FROM cvs WHERE id = ?", cv)).isZero();
+        assertThat(contar("SELECT count(*) FROM experiencias_laborales WHERE cv_id = ?", cv)).isZero();
+        assertThat(contar("SELECT count(*) FROM cv_archivos_pendientes_borrado WHERE ruta = ?", "postulantes/ana/para-eliminar.pdf"))
+                .isOne();
+        // Los otros perfiles de la postulante no se tocan.
+        assertThat(perfiles.list(auth(ANA))).extracting(PostulantePerfilController.PerfilResponse::id).contains(perfilAna);
+
+        // Un perfil sin CV también se elimina.
+        Long sinCv = perfil(anaId, "Sin CV");
+        perfiles.delete(auth(ANA), sinCv);
+        assertThat(contar("SELECT count(*) FROM perfiles_laborales WHERE id = ?", sinCv)).isZero();
+    }
+
+    @Test
+    void perfilConPostulacionesNoSeEliminaYLosAjenosOInexistentesNoSeEncuentran() {
+        Long perfil = perfil(anaId, "Con postulación");
+        Long cv = cv(anaId, perfil, "postulantes/ana/postulado.pdf", 1024L);
+        jdbc.update("INSERT INTO postulaciones (postulante_id, oferta_id, perfil_laboral_id, cv_id) VALUES (?, ?, ?, ?)",
+                anaId, oferta(), perfil, cv);
+
+        ResponseStatusException error = assertStatus(HttpStatus.CONFLICT, () -> perfiles.delete(auth(ANA), perfil));
+        assertThat(error.getReason()).isEqualTo(PostulantePerfilController.PERFIL_CON_POSTULACIONES);
+        assertThat(contar("SELECT count(*) FROM perfiles_laborales WHERE id = ?", perfil)).isOne();
+        assertThat(contar("SELECT count(*) FROM cvs WHERE id = ?", cv)).isOne();
+        assertThat(contar("SELECT count(*) FROM cv_archivos_pendientes_borrado WHERE ruta = ?", "postulantes/ana/postulado.pdf"))
+                .isZero();
+
+        assertStatus(HttpStatus.NOT_FOUND, () -> perfiles.delete(auth(ANA), perfilBruno));
+        assertThat(contar("SELECT count(*) FROM perfiles_laborales WHERE id = ?", perfilBruno)).isOne();
+        assertStatus(HttpStatus.NOT_FOUND, () -> perfiles.delete(auth(ANA), -1L));
+        assertStatus(HttpStatus.FORBIDDEN, () -> perfiles.delete(auth("cov-socio@example.test"), perfilAna));
+    }
+
+    @Test
     void perfilNoActualizaPerfilesAjenosNiRubrosInvalidos() {
         var request = new PostulantePerfilController.PerfilRequest(
                 "Intruso", "FULL_TIME", false, null, null, null, true, List.of());
@@ -373,6 +419,23 @@ class PostulanteJdbcControladoresCoverageTest {
                 """, Long.class, postulanteId, perfilId, ruta, size);
         jdbc.update("UPDATE cvs SET nombre_archivo = ? WHERE id = ?", "cv-" + id + ".pdf", id);
         return id;
+    }
+
+    private static int contar(String sql, Object... args) {
+        return jdbc.queryForObject(sql, Integer.class, args);
+    }
+
+    /** Oferta de un socio de prueba, para registrar una postulación. */
+    private static Long oferta() {
+        String codigo = "cov-" + UUID.randomUUID().toString().substring(0, 8);
+        Long usuario = jdbc.queryForObject("INSERT INTO usuarios (email, password_hash, rol, bps) VALUES (?, 'x', 'SOCIO', ?) RETURNING id",
+                Long.class, codigo + "@example.test", codigo);
+        Long socio = jdbc.queryForObject("INSERT INTO socios (usuario_id, razon_social) VALUES (?, 'Empresa') RETURNING id",
+                Long.class, usuario);
+        return jdbc.queryForObject("""
+                INSERT INTO ofertas_empleo (socio_id, rubro_id, titulo, descripcion)
+                VALUES (?, (SELECT id FROM rubros_empleo ORDER BY id LIMIT 1), 'Oferta', 'Descripción') RETURNING id
+                """, Long.class, socio);
     }
 
     private static AdminPostulanteController.ApplicantProfile porPerfil(

@@ -5,6 +5,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/postulante/perfiles")
 public class PostulantePerfilController {
+    static final String PERFIL_CON_POSTULACIONES = "Este perfil tiene postulaciones a ofertas y las empresas lo tienen "
+            + "en sus procesos de selección, así que no se puede eliminar. Podés ocultarlo para que no aparezca en las búsquedas.";
+
     private final JdbcTemplate jdbcTemplate;
     private final PostulanteRepository postulanteRepository;
 
@@ -102,6 +106,37 @@ public class PostulantePerfilController {
                     """, perfilId, rubro);
         }
         return find(perfilId, postulanteId);
+    }
+
+    /**
+     * Elimina un perfil propio con su CV (el PDF pasa a la cola de borrado de S3), los datos del CV y sus
+     * rubros. Un perfil con postulaciones no se elimina: toda postulación necesita su perfil y las empresas
+     * lo tienen en sus procesos de selección; para que no aparezca en las búsquedas se puede ocultar.
+     */
+    @DeleteMapping("/{perfilId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void delete(Authentication authentication, @PathVariable Long perfilId) {
+        Long postulanteId = postulanteId(authentication.getName());
+        // El bloqueo frena una postulación nueva con este perfil hasta que termine el borrado.
+        if (jdbcTemplate.queryForList("SELECT id FROM perfiles_laborales WHERE id = ? AND postulante_id = ? FOR UPDATE",
+                Long.class, perfilId, postulanteId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Perfil profesional no encontrado");
+        }
+        if (Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM postulaciones WHERE perfil_laboral_id = ?)", Boolean.class, perfilId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, PERFIL_CON_POSTULACIONES);
+        }
+        // S3 no participa de la transacción: el PDF se encola y CvFileCleanup lo borra una vez confirmado.
+        jdbcTemplate.update("""
+                INSERT INTO cv_archivos_pendientes_borrado (ruta)
+                SELECT ruta_archivo_cv FROM cvs
+                 WHERE perfil_laboral_id = ? AND ruta_archivo_cv IS NOT NULL AND ruta_archivo_cv <> ''
+                ON CONFLICT DO NOTHING
+                """, perfilId);
+        // Experiencia, formación, idiomas y habilidades del CV, y los rubros del perfil, se borran en cascada.
+        jdbcTemplate.update("DELETE FROM cvs WHERE perfil_laboral_id = ?", perfilId);
+        jdbcTemplate.update("DELETE FROM perfiles_laborales WHERE id = ?", perfilId);
     }
 
     private PerfilResponse find(Long perfilId, Long postulanteId) {
