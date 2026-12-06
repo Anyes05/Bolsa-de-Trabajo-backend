@@ -100,6 +100,18 @@ class MailNotificationServiceIntegrationTest {
     }
 
     @Test
+    void subjectsWithoutLineBreaksAndNullSubjectsStillSend() throws Exception {
+        service.send("recipient@example.test", null, "Texto");
+        service.send("recipient@example.test", "Oferta\r\nBcc: otro@example.test", "Texto");
+
+        MimeMessage[] mensajes = smtp.getReceivedMessages();
+        assertEquals(2, mensajes.length);
+        assertTrue(mensajes[0].getSubject() == null || mensajes[0].getSubject().isEmpty());
+        assertEquals("Oferta Bcc: otro@example.test", mensajes[1].getSubject());
+        assertNull(mensajes[1].getHeader("Bcc"));
+    }
+
+    @Test
     void rejectsMissingRecipientContentOrConfigurationWithoutSending() {
         assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
                 () -> service.send(" ", "Asunto", "Texto")).getStatusCode());

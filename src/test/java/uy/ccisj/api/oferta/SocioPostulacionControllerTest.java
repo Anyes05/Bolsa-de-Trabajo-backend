@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import uy.ccisj.api.user.User;
 import uy.ccisj.api.user.UserRepository;
 
 class SocioPostulacionControllerTest {
+    private final PostulacionAvisos avisos = mock(PostulacionAvisos.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final PostulacionRepository applications = mock(PostulacionRepository.class);
     private final UserRepository users = mock(UserRepository.class);
@@ -34,7 +36,7 @@ class SocioPostulacionControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new SocioPostulacionController(jdbc, applications, users, socios, storage, 15);
+        controller = new SocioPostulacionController(jdbc, applications, users, socios, storage, 15, avisos);
         User user = mock(User.class);
         when(user.getId()).thenReturn(1L);
         when(user.getRole()).thenReturn(Role.SOCIO);
@@ -60,6 +62,9 @@ class SocioPostulacionControllerTest {
         when(application.getEstado()).thenReturn(EstadoPostulacion.SELECCIONADA);
         controller.updateStatus(auth(), 5L, EstadoPostulacion.SELECCIONADA);
         verify(application).setEstado(EstadoPostulacion.SELECCIONADA);
+        // Solo un cambio real de estado avisa al postulante; repetir el mismo estado no.
+        verify(avisos).estadoActualizado(5L, EstadoPostulacion.REVISADA);
+        verify(avisos, never()).estadoActualizado(5L, EstadoPostulacion.SELECCIONADA);
     }
 
     @Test

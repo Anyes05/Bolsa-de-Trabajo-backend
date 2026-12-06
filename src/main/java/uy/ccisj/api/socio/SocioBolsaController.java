@@ -1,5 +1,7 @@
 package uy.ccisj.api.socio;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.List;
 import jakarta.validation.Valid;
@@ -33,6 +35,7 @@ import uy.ccisj.api.user.UserRepository;
 @RestController
 @RequestMapping("/socio/bolsa")
 public class SocioBolsaController {
+    private static final Logger LOGGER = LoggerFactory.getLogger(SocioBolsaController.class);
     private final JdbcTemplate jdbcTemplate;
     private final UserRepository userRepository;
     private final SocioRepository socioRepository;
@@ -252,9 +255,27 @@ public class SocioBolsaController {
                 "Comunicación emitida a solicitud de la empresa a través de la Bolsa de Empleo del Centro Comercial e Industrial de San José.");
         notificacionRepository.saveAndFlush(new Notificacion(
                 userRepository.getReferenceById(recipient.applicantUserId()), title, content.plain(), false));
-        mailNotificationService.send(recipient.applicantEmail(), subject, content, recipient.socioEmail());
-        return new ContactNotification("Notificación enviada a " + recipient.applicantEmail());
+        // El aviso de la campana ya quedó guardado: si el correo falla, no se revierte y el socio lo sabe.
+        boolean correoEnviado = enviarCorreo(recipient.applicantEmail(), subject, content, recipient.socioEmail());
+        return new ContactNotification(correoEnviado
+                ? "Notificación enviada a " + recipient.applicantEmail()
+                : "El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.");
         }
+
+    /** Envía el correo al postulante sin propagar fallas; devuelve true solo si el servidor de correo lo aceptó. */
+    private boolean enviarCorreo(String destinatario, String asunto, MailTemplate.Content contenido, String responderA) {
+        if (!mailNotificationService.isConfigured()) {
+            LOGGER.info("Correo de contacto omitido: SMTP no configurado");
+            return false;
+        }
+        try {
+            mailNotificationService.send(destinatario, asunto, contenido, responderA);
+            return true;
+        } catch (RuntimeException exception) {
+            LOGGER.warn("No se pudo enviar el correo de contacto al postulante: {}", exception.getMessage());
+            return false;
+        }
+    }
 
     private Long requireEligibleSocio(String email) {
         var user = userRepository.findByEmailIgnoreCase(email)

@@ -147,6 +147,7 @@ class OfertaCompanyVisibilityDatabaseTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void notificationsAndEmailsStillIdentifyTheRealCompanyForHiddenOffers(boolean selected) {
+        when(mail.isConfigured()).thenReturn(true);
         var hidden = inTx(() -> offers.create(socioEmail, false, request(false)));
         inTx(() -> applications.apply(applicantEmail, hidden.id(), profileId));
         var auth = new UsernamePasswordAuthenticationToken(socioEmail, "test");

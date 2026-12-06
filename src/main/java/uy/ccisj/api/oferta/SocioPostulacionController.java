@@ -32,16 +32,18 @@ public class SocioPostulacionController {
     private final SocioRepository socioRepository;
     private final S3StorageService storageService;
     private final int presignedMinutes;
+    private final PostulacionAvisos avisos;
 
     public SocioPostulacionController(JdbcTemplate jdbcTemplate, PostulacionRepository postulacionRepository,
             UserRepository userRepository, SocioRepository socioRepository, S3StorageService storageService,
-            @Value("${app.storage.presigned-minutes:15}") int presignedMinutes) {
+            @Value("${app.storage.presigned-minutes:15}") int presignedMinutes, PostulacionAvisos avisos) {
         this.jdbcTemplate = jdbcTemplate;
         this.postulacionRepository = postulacionRepository;
         this.userRepository = userRepository;
         this.socioRepository = socioRepository;
         this.storageService = storageService;
         this.presignedMinutes = presignedMinutes;
+        this.avisos = avisos;
     }
 
     @GetMapping("/ofertas/{ofertaId}/postulaciones")
@@ -87,10 +89,15 @@ public class SocioPostulacionController {
         Long socioId = requireEligibleSocio(authentication.getName());
         Postulacion application = postulacionRepository.findByIdAndOfertaSocioId(postulacionId, socioId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Postulación no encontrada"));
-        if (!canTransition(application.getEstado(), estado)) {
+        EstadoPostulacion anterior = application.getEstado();
+        if (!canTransition(anterior, estado)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El estado solicitado no es una transición válida");
         }
         application.setEstado(estado);
+        if (anterior != estado) {
+            // Campana y correo al postulante; el correo sale cuando se confirma la transacción.
+            avisos.estadoActualizado(application.getId(), estado);
+        }
         return new ReceivedStatus(application.getId(), application.getEstado());
     }
 

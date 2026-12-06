@@ -53,6 +53,7 @@ class SocioBolsaNotificationTest {
         when(socios.findByUsuarioId(3L)).thenReturn(Optional.of(socio));
         when(socio.getId()).thenReturn(7L);
         when(users.getReferenceById(99L)).thenReturn(applicant);
+        when(mail.isConfigured()).thenReturn(true);
     }
 
     private void recipient(boolean exists) throws Exception {
@@ -103,6 +104,30 @@ class SocioBolsaNotificationTest {
     }
 
     @Test
+    void ifTheEmailFailsTheBellNoticeIsKeptAndTheSocioIsTold() throws Exception {
+        recipient(true);
+        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SMTP caído")).when(mail)
+                .send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
+
+        var respuesta = controller.notifyApplicant(auth, 12L, new SocioBolsaController.ContactNotificationRequest(true, 42L));
+
+        verify(notifications).saveAndFlush(any(Notificacion.class));
+        assertEquals("El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.", respuesta.message());
+    }
+
+    @Test
+    void withoutSmtpTheBellNoticeIsKeptAndNoEmailIsAttempted() throws Exception {
+        recipient(true);
+        when(mail.isConfigured()).thenReturn(false);
+
+        var respuesta = controller.notifyApplicant(auth, 12L, new SocioBolsaController.ContactNotificationRequest(false, 42L));
+
+        verify(notifications).saveAndFlush(any(Notificacion.class));
+        verify(mail, never()).send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
+        assertEquals("El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.", respuesta.message());
+    }
+
+    @Test
     void missingRecipientDoesNotSendOrSave() throws Exception {
         recipient(false);
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
@@ -130,13 +155,15 @@ class SocioBolsaNotificationTest {
     }
 
     @Test
-    void smtpFailureIsPropagatedForTransactionRollback() throws Exception {
+    void smtpFailureKeepsTheBellNoticeWithoutRollingBack() throws Exception {
         recipient(true);
         doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SMTP unavailable"))
                 .when(mail).send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
-        assertEquals(HttpStatus.BAD_GATEWAY, assertThrows(ResponseStatusException.class,
-                () -> controller.notifyApplicant(auth, 12L,
-                        new SocioBolsaController.ContactNotificationRequest(false, 42L))).getStatusCode());
+        // Antes una falla de SMTP revertía todo y el postulante no recibía ni la campana ni el correo.
+        var respuesta = assertDoesNotThrow(() -> controller.notifyApplicant(auth, 12L,
+                new SocioBolsaController.ContactNotificationRequest(false, 42L)));
+        verify(notifications).saveAndFlush(any(Notificacion.class));
+        assertTrue(respuesta.message().contains("no se pudo enviar el correo"));
         assertNotNull(SocioBolsaController.class.getMethod("notifyApplicant",
                 Authentication.class, Long.class, SocioBolsaController.ContactNotificationRequest.class)
                 .getAnnotation(org.springframework.transaction.annotation.Transactional.class));

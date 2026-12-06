@@ -89,7 +89,9 @@ public class MailNotificationService {
             MimeMessageHelper helper = new MimeMessageHelper(message, multipart, "UTF-8");
             helper.setFrom(from);
             helper.setTo(recipient.trim());
-            helper.setSubject(subject);
+            // El asunto puede incluir textos cargados por usuarios (título de una oferta): sin saltos de línea,
+            // para que no puedan agregar cabeceras al correo.
+            helper.setSubject(subject == null ? "" : subject.replaceAll("[\r\n]+", " "));
             if (multipart) {
                 helper.setText(plain == null ? "" : plain, html);
             } else {

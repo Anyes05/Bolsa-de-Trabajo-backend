@@ -19,6 +19,12 @@ class BolsaDeEmpleoCajaNegraTest extends ApiCajaNegraBase {
     /** La API rechaza cierres anteriores a hoy en America/Montevideo, no en la zona del runner. */
     private static final ZoneId APP_ZONE = ZoneId.of("America/Montevideo");
 
+    private static final Map<String, String> TITULO_AVISO = Map.of(
+            "REVISADA", "Tu postulación fue revisada",
+            "CONTACTADA", "Avance en el proceso de selección",
+            "SELECCIONADA", "Tu postulación fue seleccionada",
+            "DESCARTADA", "Resultado del proceso de selección");
+
     private record Escenario(String admin, SocioConSesion socio, long ofertaId, String postulante, long perfilId) {}
 
     /** Admin publica una oferta para un socio; un postulante tiene un perfil visible con CV activo. */
@@ -106,9 +112,19 @@ class BolsaDeEmpleoCajaNegraTest extends ApiCajaNegraBase {
 
         String[] pasos = estados.trim().split(",");
         String[] codigos = esperados.trim().split(",");
+        String anterior = "RECIBIDA";
         for (int i = 0; i < pasos.length; i++) {
+            int avisosAntes = enviar("GET", "/postulante/notificaciones", null, e.postulante()).cuerpo().size();
             Respuesta r = enviar("PATCH", "/socio/postulaciones/" + postulacionId + "/estado?estado=" + pasos[i], null, e.socio().token());
             assertThat(r.status()).as("%s: paso %s", caso, pasos[i]).isEqualTo(Integer.parseInt(codigos[i]));
+            // Cada cambio real de estado avisa al postulante en la campana (y por correo, si hay SMTP).
+            boolean cambio = r.status() == 200 && !pasos[i].equals(anterior);
+            JsonNode avisos = enviar("GET", "/postulante/notificaciones", null, e.postulante()).cuerpo();
+            assertThat(avisos.size()).as("%s: avisos tras %s", caso, pasos[i]).isEqualTo(avisosAntes + (cambio ? 1 : 0));
+            if (cambio) {
+                assertThat(avisos.get(0).get("titulo").asText()).isEqualTo(TITULO_AVISO.get(pasos[i]));
+                anterior = pasos[i];
+            }
         }
     }
 

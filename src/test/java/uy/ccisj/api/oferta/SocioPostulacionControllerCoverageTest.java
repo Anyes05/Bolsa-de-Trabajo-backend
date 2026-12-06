@@ -32,6 +32,7 @@ import uy.ccisj.api.user.User;
 import uy.ccisj.api.user.UserRepository;
 
 class SocioPostulacionControllerCoverageTest {
+    private final PostulacionAvisos avisos = mock(PostulacionAvisos.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final PostulacionRepository postulaciones = mock(PostulacionRepository.class);
     private final UserRepository usuarios = mock(UserRepository.class);
@@ -41,7 +42,7 @@ class SocioPostulacionControllerCoverageTest {
 
     @BeforeEach
     void setUp() {
-        controller = new SocioPostulacionController(jdbc, postulaciones, usuarios, socios, storage, 10);
+        controller = new SocioPostulacionController(jdbc, postulaciones, usuarios, socios, storage, 10, avisos);
         User usuario = usuario(Role.SOCIO, true);
         when(usuarios.findByEmailIgnoreCase("socio@example.test")).thenReturn(Optional.of(usuario));
         Socio socio = mock(Socio.class);
