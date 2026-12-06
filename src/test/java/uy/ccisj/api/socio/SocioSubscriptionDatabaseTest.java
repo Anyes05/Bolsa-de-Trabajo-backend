@@ -99,6 +99,8 @@ class SocioSubscriptionDatabaseTest {
         inTx(() -> service.activateSocio(socioId, TODAY));
         assertEquals(5, new SocioSubscriptionHistory(jdbc).list(socioId).size());
         verify(caja, times(2)).actualizarMorosidad(any());
+        // Cada baja emite los reintegros pendientes de facturar (mes vencido) para no perderlos.
+        verify(caja, times(3)).liquidarPendientesPorBaja(any());
         verifyNoMoreInteractions(caja);
     }
 

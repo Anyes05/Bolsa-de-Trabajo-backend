@@ -167,24 +167,21 @@ public class CajaService {
         return toCuenta(socio);
     }
 
+    /**
+     * Mes vencido: el reintegro no se carga en la cuenta al registrarlo. Queda pendiente
+     * para el período en curso y lo emite la facturación del mes siguiente, junto a la cuota
+     * de ese período (recién ahí aparece en el historial).
+     */
     @Transactional
     public CuentaCajaDTO registrarReintegro(Long socioId, RegistrarReintegroDTO dto) {
-        iniciarRegistro("Registro de reintegro");
         Socio socio = findSocio(socioId, true);
         validarActivo(socio);
-        LocalDate fecha = LocalDate.now();
-        String origen = null;
-        String tipo = dto.recurrente() ? "RECURRENTE" : "PUNTUAL";
-        if (dto.recurrente()) {
-            ReintegroProgramado recurrente = reintegroProgramadoRepository.saveAndFlush(new ReintegroProgramado(socio,
-                    dto.concepto().trim(), dto.monto(), fecha.withDayOfMonth(1)));
-            origen = origenProgramado(recurrente, fecha.withDayOfMonth(1));
-        }
-        Reintegro cargo = new Reintegro(socio, dto.concepto().trim(),
-                dto.monto(), fecha, SaldoCuenta.vencimiento(fecha), origen, tipo);
-        reintegroRepository.saveAndFlush(cargo);
+        LocalDate periodo = periodoEnCurso();
+        String concepto = dto.concepto().trim();
+        reintegroProgramadoRepository.saveAndFlush(dto.recurrente()
+                ? new ReintegroProgramado(socio, concepto, dto.monto(), periodo)
+                : ReintegroProgramado.puntual(socio, concepto, dto.monto(), periodo));
         sincronizarTimbreCuotaVigente(socio, dto.monto(), dto.recurrente());
-        actualizarMorosidad(socio);
         return toCuenta(socio);
     }
 
@@ -202,12 +199,18 @@ public class CajaService {
         });
     }
 
+    /**
+     * Recurrente: deja de generarse desde el próximo mes; el cargo del mes en curso queda
+     * pendiente y se emite con la próxima facturación. Pendiente único: se cancela antes de
+     * emitirse (nunca llegó a la cuenta, así que no hay movimiento contable que conservar).
+     */
     @Transactional
     public void eliminarProgramado(Long socioId, Long reintegroId) {
-        iniciarRegistro("Baja de reintegro programado; conserva el cargo del mes");
         Socio socio = findSocio(socioId, true);
         ReintegroProgramado programado = findProgramado(socioId, reintegroId);
-        conservarReintegroDelMes(socio, programado);
+        if (programado.isRecurrenteMensual()) {
+            conservarReintegroDelMes(socio, programado);
+        }
         reintegroProgramadoRepository.delete(programado);
     }
 
@@ -217,53 +220,108 @@ public class CajaService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "El reintegro no existe"));
     }
 
+    /**
+     * Cambia un reintegro recurrente. Los cambios rigen desde el próximo mes: el cargo del mes
+     * en curso se conserva con los valores anteriores como pendiente de la próxima facturación.
+     */
     @Transactional
     public ReintegroProgramadoDTO actualizarProgramado(Long socioId, Long reintegroId, ReintegroProgramadoDTO dto) {
-        iniciarRegistro("Cambio de reintegro programado; conserva el cargo del mes");
         Socio socio = findSocio(socioId, true);
         ReintegroProgramado programado = findProgramado(socioId, reintegroId);
+        if (programado.isUnico()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Un reintegro pendiente de facturar no se modifica: cancelalo y registralo de nuevo");
+        }
         if (dto.activo()) {
             validarActivo(socio);
         }
+        String concepto = dto.concepto().trim();
+        boolean sinCambios = programado.isActivo() == dto.activo()
+                && programado.getConcepto().equals(concepto)
+                && programado.getMonto().compareTo(dto.monto()) == 0;
+        if (sinCambios) {
+            return toProgramado(programado);
+        }
         conservarReintegroDelMes(socio, programado);
         if (!programado.isActivo() && dto.activo()) {
-            programado.setDesdePeriodo(LocalDate.now().withDayOfMonth(1).plusMonths(1));
+            programado.setDesdePeriodo(periodoEnCurso().plusMonths(1));
         }
-        programado.setConcepto(dto.concepto().trim());
+        programado.setConcepto(concepto);
         programado.setMonto(dto.monto());
         programado.setActivo(dto.activo());
         return toProgramado(programado);
     }
 
+    /** Emite los reintegros del período facturado (los llama la facturación mensual). */
     @Transactional
     public void generarReintegros(Socio socio, LocalDate periodo) {
         findSocio(socio.getId(), true);
-        for (ReintegroProgramado programado : reintegroProgramadoRepository.findBySocioIdOrderByIdAsc(socio.getId())) {
-            generarReintegro(programado, periodo);
-        }
-        reintegroRepository.flush();
+        emitirPendientes(socio.getId(), periodo, false);
+    }
+
+    /**
+     * Baja del socio: no habrá más facturaciones para él, así que los reintegros únicos
+     * pendientes (gastos ya incurridos) se emiten ahora para no perderlos. Los recurrentes
+     * no generan el mes parcial, igual que la cuota.
+     */
+    @Transactional
+    public void liquidarPendientesPorBaja(Socio socio) {
+        iniciarRegistro("Baja del socio: se emiten reintegros pendientes de facturar");
+        emitirPendientes(socio.getId(), periodoEnCurso(), true);
+        actualizarMorosidad(socio);
     }
 
     public void iniciarRegistro(String motivo) {
         ContabilidadContext.registrar(entityManager, motivo);
     }
 
+    private void emitirPendientes(Long socioId, LocalDate periodo, boolean soloUnicos) {
+        for (ReintegroProgramado programado : reintegroProgramadoRepository.findBySocioIdOrderByIdAsc(socioId)) {
+            if (soloUnicos && !programado.isUnico()) {
+                continue;
+            }
+            generarReintegro(programado, periodo);
+        }
+        reintegroRepository.flush();
+    }
+
+    /**
+     * Antes de cambiar o borrar un recurrente, deja el cargo del mes en curso como pendiente
+     * único con los valores actuales, y corre el recurrente al mes siguiente para no duplicarlo.
+     */
     private void conservarReintegroDelMes(Socio socio, ReintegroProgramado programado) {
-        if (socio.getEstadoMorosidad() == EstadoMorosidad.INACTIVO) {
+        LocalDate periodo = periodoEnCurso();
+        if (socio.getEstadoMorosidad() == EstadoMorosidad.INACTIVO
+                || !debeEmitirse(programado, periodo)
+                || reintegroRepository.existsByOrigen(origenProgramado(programado, periodo))) {
             return;
         }
-        generarReintegro(programado, LocalDate.now().withDayOfMonth(1));
-        reintegroRepository.flush();
-        actualizarMorosidad(socio);
+        reintegroProgramadoRepository.save(new ReintegroProgramado(socio, programado.getConcepto(),
+                programado.getMonto(), periodo, programado.getTipo(), true));
+        programado.setDesdePeriodo(periodo.plusMonths(1));
+    }
+
+    private static boolean debeEmitirse(ReintegroProgramado programado, LocalDate periodo) {
+        return programado.isActivo() && !periodo.isBefore(programado.getDesdePeriodo());
     }
 
     private void generarReintegro(ReintegroProgramado programado, LocalDate periodo) {
-        String origen = origenProgramado(programado, periodo);
-        if (programado.isActivo() && !periodo.isBefore(programado.getDesdePeriodo())
-                && !reintegroRepository.existsByOrigen(origen)) {
-            reintegroRepository.save(new Reintegro(programado.getSocio(), programado.getConcepto(),
-                    programado.getMonto(), periodo, SaldoCuenta.vencimiento(periodo), origen, "RECURRENTE"));
+        if (!debeEmitirse(programado, periodo)) {
+            return;
         }
+        String origen = origenProgramado(programado, periodo);
+        if (!reintegroRepository.existsByOrigen(origen)) {
+            reintegroRepository.save(new Reintegro(programado.getSocio(), programado.getConcepto(),
+                    programado.getMonto(), periodo, SaldoCuenta.vencimiento(periodo), origen, programado.getTipo()));
+        }
+        if (programado.isUnico()) {
+            reintegroProgramadoRepository.delete(programado);
+        }
+    }
+
+    /** Período (primer día del mes) en curso: lo que se carga hoy se factura el mes que viene. */
+    private static LocalDate periodoEnCurso() {
+        return LocalDate.now(FacturacionMensualScheduler.ZONA).withDayOfMonth(1);
     }
 
     @Transactional
@@ -333,6 +391,7 @@ public class CajaService {
         List<ReintegroProgramado> programadosActivos = reintegroProgramadoRepository
                 .findBySocioIdOrderByIdAsc(socio.getId()).stream()
                 .filter(ReintegroProgramado::isActivo)
+                .filter(ReintegroProgramado::isRecurrenteMensual)
                 .toList();
         BigDecimal montoTimbre = programadosActivos.stream()
                 .map(ReintegroProgramado::getMonto)
@@ -396,11 +455,12 @@ public class CajaService {
     }
 
     private ReintegroProgramadoDTO toProgramado(ReintegroProgramado registro) {
-        return new ReintegroProgramadoDTO(registro.getId(), registro.getConcepto(), registro.getMonto(), registro.isActivo());
+        return new ReintegroProgramadoDTO(registro.getId(), registro.getConcepto(), registro.getMonto(),
+                registro.isActivo(), registro.getTipo(), registro.isUnico(), registro.getDesdePeriodo());
     }
 
     private String origenProgramado(ReintegroProgramado registro, LocalDate periodo) {
-        return "recurrente:" + registro.getId() + ":" + periodo.withDayOfMonth(1);
+        return (registro.isUnico() ? "pendiente:" : "recurrente:") + registro.getId() + ":" + periodo.withDayOfMonth(1);
     }
 
     private static String trimToNull(String value) {

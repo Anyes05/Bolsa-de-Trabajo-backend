@@ -130,10 +130,10 @@ public class ComunicadoService {
         Set<String> emails = new LinkedHashSet<>();
         int sinEmail = 0;
         for (Socio socio : destinatarios) {
-            User usuario = socio.getUsuario();
-            if (usuario == null || !usuario.isActivo()) {
+            if (!puedeRecibirComunicados(socio)) {
                 continue;
             }
+            User usuario = socio.getUsuario();
             notificaciones.add(new Notificacion(usuario, comunicado, titulo, contenido, popup));
             if (socio.isSilenciarCorreos()) {
                 LOGGER.info("Socio {} ({}) silenció correos; se notifica solo en campana",
@@ -192,6 +192,19 @@ public class ComunicadoService {
                 .filter(user -> user.isActivo() && user.getRole() == Role.ADMIN)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "Se requiere una cuenta de administrador activa"));
+    }
+
+    /**
+     * Solo socios activos con acceso habilitado: nunca a inactivos (baja) ni a cuentas sin acceso
+     * (p. ej. importados con datos ficticios aún sin habilitar). Las consultas ya filtran; esto
+     * evita que un cambio en ellas termine enviando correos a quien no corresponde.
+     */
+    static boolean puedeRecibirComunicados(Socio socio) {
+        User usuario = socio.getUsuario();
+        return usuario != null
+                && usuario.isActivo()
+                && socio.isAccesoHabilitado()
+                && socio.getEstadoMorosidad() != EstadoMorosidad.INACTIVO;
     }
 
     /** Prioridad: email de contacto del socio, luego email de la cuenta de acceso. */

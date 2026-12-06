@@ -28,6 +28,7 @@ class HistorialContableDatabaseTest {
     private TransactionTemplate tx;
     private CajaService caja;
     private TarifaService tarifas;
+    private jakarta.persistence.EntityManager entityManager;
     private Long socioId;
 
     @BeforeAll
@@ -80,6 +81,7 @@ class HistorialContableDatabaseTest {
     void setUp() {
         var emf = factory.getObject();
         var em = SharedEntityManagerCreator.createSharedEntityManager(emf);
+        entityManager = em;
         var repos = new JpaRepositoryFactory(em);
         caja = new CajaService(repos.getRepository(SocioRepository.class), repos.getRepository(CuotaRepository.class),
                 repos.getRepository(PagoRepository.class), repos.getRepository(ReintegroRepository.class),
@@ -177,6 +179,11 @@ class HistorialContableDatabaseTest {
         Long cuota = cuota();
         tx.executeWithoutResult(s -> caja.registrarReintegro(socioId,
                 new RegistrarReintegroDTO("Timbre", new BigDecimal("20"), true)));
+        // Mes vencido: registrar el reintegro no emite nada; lo emite la facturación del período.
+        assertEquals(1, count());
+        LocalDate periodo = LocalDate.now(FacturacionMensualScheduler.ZONA).withDayOfMonth(1);
+        tx.executeWithoutResult(s -> caja.generarReintegros(entityManager.find(Socio.class, socioId), periodo));
+        assertEquals(2, count());
         tx.executeWithoutResult(s -> caja.registrarCobro(
                 new RegistrarCobroDTO(socioId, MetodoPago.EFECTIVO, new BigDecimal("120"), null, null)));
         assertEquals(3, count());

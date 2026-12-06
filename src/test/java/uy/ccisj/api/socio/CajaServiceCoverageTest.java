@@ -46,7 +46,7 @@ class CajaServiceCoverageTest {
     private final CajaService caja = new CajaService(socios, cuotas, pagos, reintegros, programados, em);
 
     private final LocalDate hoy = LocalDate.now();
-    private final LocalDate mesActual = hoy.withDayOfMonth(1);
+    private final LocalDate mesActual = LocalDate.now(FacturacionMensualScheduler.ZONA).withDayOfMonth(1);
 
     @BeforeEach
     void setUp() {
@@ -252,7 +252,8 @@ class CajaServiceCoverageTest {
         assertEquals(0, new BigDecimal("90").compareTo(gasto.saldoResultante()));
         assertEquals(0, new BigDecimal("50").compareTo(historial.movimientos().get(4).saldoResultante()));
 
-        assertEquals(List.of(new ReintegroProgramadoDTO(80L, "Timbre", new BigDecimal("30"), true)),
+        assertEquals(List.of(new ReintegroProgramadoDTO(80L, "Timbre", new BigDecimal("30"), true,
+                        "RECURRENTE", false, periodo)),
                 historial.reintegrosProgramados());
     }
 
@@ -343,44 +344,116 @@ class CajaServiceCoverageTest {
     // ----------------------------------------------------------------- reintegros
 
     @Test
-    void reintegroPuntualNoTocaLaCuotaVigente() {
+    void reintegroPuntualQuedaPendienteHastaLaProximaFacturacionYNoTocaLaCuota() {
         Socio socio = socio(9L, usuario("BPS9", "999", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         Cuota vigente = cuota(900L, socio, mesActual, "100", EstadoCuota.PENDIENTE);
         when(cuotas.findFirstBySocioIdOrderByPeriodoDesc(9L)).thenReturn(Optional.of(vigente));
-        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+        ArgumentCaptor<ReintegroProgramado> pendiente = ArgumentCaptor.forClass(ReintegroProgramado.class);
 
-        caja.registrarReintegro(9L, new RegistrarReintegroDTO("  Gasto puntual ", new BigDecimal("12"), false));
+        CuentaCajaDTO cuenta = caja.registrarReintegro(9L,
+                new RegistrarReintegroDTO("  Gasto puntual ", new BigDecimal("12"), false));
 
-        verify(reintegros).saveAndFlush(cargo.capture());
-        assertEquals("Gasto puntual", cargo.getValue().getConcepto());
-        assertEquals("PUNTUAL", cargo.getValue().getTipo());
-        assertNull(cargo.getValue().getOrigen());
-        assertEquals(SaldoCuenta.vencimiento(hoy), cargo.getValue().getFechaVencimiento());
-        verify(programados, never()).saveAndFlush(any());
+        // Mes vencido: no se carga nada en la cuenta (ni en el historial) al registrarlo.
+        verify(reintegros, never()).saveAndFlush(any());
+        verify(reintegros, never()).save(any());
+        verify(programados).saveAndFlush(pendiente.capture());
+        assertEquals("Gasto puntual", pendiente.getValue().getConcepto());
+        assertEquals("PUNTUAL", pendiente.getValue().getTipo());
+        assertTrue(pendiente.getValue().isUnico());
+        assertEquals(mesActual, pendiente.getValue().getDesdePeriodo());
         assertEquals(0, vigente.getMontoTimbre().signum());
         assertFalse(vigente.isTimbreRecurrente());
+        assertFalse(cuenta.timbreRecurrente());
+        verify(query, never()).getSingleResult();
     }
 
     @Test
-    void reintegroRecurrenteCreaProgramadoYMarcaTimbreEnCuotaVigente() {
+    void reintegroRecurrenteCreaProgramadoSinCargoInmediatoYMarcaTimbreEnCuotaVigente() {
         Socio socio = socio(10L, usuario("BPS10", "1010", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         Cuota vigente = cuota(1000L, socio, mesActual, "100", EstadoCuota.PENDIENTE);
         when(cuotas.findFirstBySocioIdOrderByPeriodoDesc(10L)).thenReturn(Optional.of(vigente));
-        when(programados.saveAndFlush(any())).thenAnswer(invocation -> conId(invocation.getArgument(0), 77L));
-        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+        ArgumentCaptor<ReintegroProgramado> programado = ArgumentCaptor.forClass(ReintegroProgramado.class);
+        when(programados.saveAndFlush(programado.capture())).thenAnswer(invocation -> {
+            ReintegroProgramado guardado = conId(invocation.getArgument(0), 77L);
+            when(programados.findBySocioIdOrderByIdAsc(10L)).thenReturn(List.of(guardado));
+            return guardado;
+        });
 
         CuentaCajaDTO cuenta = caja.registrarReintegro(10L,
                 new RegistrarReintegroDTO("Timbre", new BigDecimal("25"), true));
 
-        verify(reintegros).saveAndFlush(cargo.capture());
-        assertEquals("RECURRENTE", cargo.getValue().getTipo());
-        assertTrue(cargo.getValue().isRecurrente());
-        assertEquals("recurrente:77:" + mesActual, cargo.getValue().getOrigen());
+        verify(reintegros, never()).saveAndFlush(any());
+        assertEquals("RECURRENTE", programado.getValue().getTipo());
+        assertFalse(programado.getValue().isUnico());
+        assertEquals(mesActual, programado.getValue().getDesdePeriodo());
         assertEquals(0, new BigDecimal("25").compareTo(vigente.getMontoTimbre()));
         assertTrue(vigente.isTimbreRecurrente());
         assertTrue(cuenta.timbreRecurrente());
+        assertEquals(0, new BigDecimal("25").compareTo(cuenta.montoTimbre()));
+    }
+
+    @Test
+    void facturacionDelMesSiguienteEmiteElPuntualPendienteConFechaDelPeriodoYLoQuita() {
+        Socio socio = socio(25L, usuario("BPS25", "2525", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Fotocopias",
+                new BigDecimal("12"), mesActual), 250L);
+        when(programados.findBySocioIdOrderByIdAsc(25L)).thenReturn(List.of(puntual));
+        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+
+        // La facturación del mes anterior (que corre este mes) no lo emite: es del período en curso.
+        caja.generarReintegros(socio, mesActual.minusMonths(1));
+        verify(reintegros, never()).save(any());
+        verify(programados, never()).delete(any());
+
+        // La del mes siguiente factura el período en curso: lo emite junto a la cuota.
+        caja.generarReintegros(socio, mesActual);
+        verify(reintegros).save(cargo.capture());
+        assertEquals("PUNTUAL", cargo.getValue().getTipo());
+        assertEquals(mesActual, cargo.getValue().getFecha());
+        assertEquals(SaldoCuenta.vencimiento(mesActual), cargo.getValue().getFechaVencimiento());
+        assertEquals("pendiente:250:" + mesActual, cargo.getValue().getOrigen());
+        verify(programados).delete(puntual);
+    }
+
+    @Test
+    void recurrenteSeEmiteRecienConLaFacturacionDelPeriodoEnCurso() {
+        Socio socio = socio(26L, usuario("BPS26", "2626", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado recurrente = conId(new ReintegroProgramado(socio, "Timbre",
+                BigDecimal.TEN, mesActual), 260L);
+        when(programados.findBySocioIdOrderByIdAsc(26L)).thenReturn(List.of(recurrente));
+        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+
+        caja.generarReintegros(socio, mesActual.minusMonths(1));
+        verify(reintegros, never()).save(any());
+
+        caja.generarReintegros(socio, mesActual);
+        verify(reintegros).save(cargo.capture());
+        assertEquals("RECURRENTE", cargo.getValue().getTipo());
+        assertEquals("recurrente:260:" + mesActual, cargo.getValue().getOrigen());
+        verify(programados, never()).delete(any());
+    }
+
+    @Test
+    void bajaDelSocioEmiteLosPuntualesPendientesPeroNoLosRecurrentes() {
+        Socio socio = socio(27L, usuario("BPS27", "2727", false), EstadoMorosidad.INACTIVO);
+        ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto",
+                new BigDecimal("7"), mesActual), 270L);
+        ReintegroProgramado recurrente = conId(new ReintegroProgramado(socio, "Timbre",
+                BigDecimal.TEN, mesActual.minusMonths(2)), 271L);
+        when(programados.findBySocioIdOrderByIdAsc(27L)).thenReturn(List.of(puntual, recurrente));
+        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+
+        caja.liquidarPendientesPorBaja(socio);
+
+        verify(reintegros, times(1)).save(cargo.capture());
+        assertEquals("Gasto", cargo.getValue().getConcepto());
+        verify(programados).delete(puntual);
+        verify(programados, never()).delete(recurrente);
+        assertEquals(EstadoMorosidad.INACTIVO, socio.getEstadoMorosidad());
     }
 
     @Test
@@ -402,27 +475,89 @@ class CajaServiceCoverageTest {
 
         assertEquals(409, error.getStatusCode().value());
         verify(reintegros, never()).saveAndFlush(any());
+        verify(programados, never()).saveAndFlush(any());
     }
 
     // ----------------------------------------------------------------- programados
 
     @Test
-    void eliminarProgramadoConservaElCargoDelMesYLoBorra() {
+    void eliminarProgramadoDejaElCargoDelMesPendienteDeFacturarYLoBorra() {
         Socio socio = socio(14L, usuario("BPS14", "1414", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", new BigDecimal("30"),
                 mesActual.minusMonths(2)), 140L);
         when(programados.findById(140L)).thenReturn(Optional.of(programado));
-        ArgumentCaptor<Reintegro> cargo = ArgumentCaptor.forClass(Reintegro.class);
+        ArgumentCaptor<ReintegroProgramado> pendiente = ArgumentCaptor.forClass(ReintegroProgramado.class);
 
         caja.eliminarProgramado(14L, 140L);
 
-        verify(reintegros).save(cargo.capture());
-        assertEquals("recurrente:140:" + mesActual, cargo.getValue().getOrigen());
-        assertEquals(mesActual, cargo.getValue().getFecha());
-        assertEquals("RECURRENTE", cargo.getValue().getTipo());
-        verify(reintegros).flush();
+        // No se emite en el momento: el cargo del mes queda para la próxima facturación.
+        verify(reintegros, never()).save(any());
+        verify(programados).save(pendiente.capture());
+        assertTrue(pendiente.getValue().isUnico());
+        assertEquals("RECURRENTE", pendiente.getValue().getTipo());
+        assertEquals(mesActual, pendiente.getValue().getDesdePeriodo());
+        assertEquals(0, new BigDecimal("30").compareTo(pendiente.getValue().getMonto()));
         verify(programados).delete(programado);
+    }
+
+    @Test
+    void cancelarPuntualPendienteLoBorraSinGenerarCargos() {
+        Socio socio = socio(28L, usuario("BPS28", "2828", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto", BigDecimal.TEN, mesActual), 280L);
+        when(programados.findById(280L)).thenReturn(Optional.of(puntual));
+
+        caja.eliminarProgramado(28L, 280L);
+
+        verify(programados, never()).save(any());
+        verify(reintegros, never()).save(any());
+        verify(programados).delete(puntual);
+    }
+
+    @Test
+    void unPendienteDeFacturarNoSeModifica() {
+        Socio socio = socio(29L, usuario("BPS29", "2929", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto", BigDecimal.TEN, mesActual), 290L);
+        when(programados.findById(290L)).thenReturn(Optional.of(puntual));
+
+        var error = assertThrows(ResponseStatusException.class, () -> caja.actualizarProgramado(29L, 290L,
+                new ReintegroProgramadoDTO(290L, "Otro", BigDecimal.ONE, true)));
+
+        assertEquals(409, error.getStatusCode().value());
+        assertEquals("Gasto", puntual.getConcepto());
+    }
+
+    @Test
+    void modificarRecurrenteConservaElCargoDelMesConLosValoresAnterioresYCambiaDesdeElProximo() {
+        Socio socio = socio(30L, usuario("BPS30", "3030", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN,
+                mesActual.minusMonths(1)), 300L);
+        when(programados.findById(300L)).thenReturn(Optional.of(programado));
+        ArgumentCaptor<ReintegroProgramado> pendiente = ArgumentCaptor.forClass(ReintegroProgramado.class);
+
+        caja.actualizarProgramado(30L, 300L, new ReintegroProgramadoDTO(300L, "Timbre", new BigDecimal("15"), true));
+
+        verify(programados).save(pendiente.capture());
+        assertEquals(0, BigDecimal.TEN.compareTo(pendiente.getValue().getMonto()));
+        assertEquals(mesActual, pendiente.getValue().getDesdePeriodo());
+        assertEquals(0, new BigDecimal("15").compareTo(programado.getMonto()));
+        assertEquals(mesActual.plusMonths(1), programado.getDesdePeriodo());
+    }
+
+    @Test
+    void guardarRecurrenteSinCambiosNoGeneraPendientes() {
+        Socio socio = socio(31L, usuario("BPS31", "3131", true), EstadoMorosidad.AL_DIA);
+        bloquear(socio);
+        ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, mesActual), 310L);
+        when(programados.findById(310L)).thenReturn(Optional.of(programado));
+
+        caja.actualizarProgramado(31L, 310L, new ReintegroProgramadoDTO(310L, " Timbre ", new BigDecimal("10.00"), true));
+
+        verify(programados, never()).save(any());
+        assertEquals(mesActual, programado.getDesdePeriodo());
     }
 
     @Test
@@ -467,7 +602,8 @@ class CajaServiceCoverageTest {
         ReintegroProgramadoDTO dto = caja.actualizarProgramado(18L, 180L,
                 new ReintegroProgramadoDTO(180L, "  Timbre nuevo ", new BigDecimal("40"), true));
 
-        assertEquals(new ReintegroProgramadoDTO(180L, "Timbre nuevo", new BigDecimal("40"), true), dto);
+        assertEquals(new ReintegroProgramadoDTO(180L, "Timbre nuevo", new BigDecimal("40"), true,
+                "RECURRENTE", false, mesActual.plusMonths(1)), dto);
         assertEquals(mesActual.plusMonths(1), programado.getDesdePeriodo());
         verify(reintegros, never()).save(any());
     }

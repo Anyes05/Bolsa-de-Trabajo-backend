@@ -368,7 +368,9 @@ public class SocioService {
         subscriptionHistory.lock(id);
         Socio socio = findSocio(id);
         markInactive(socio);
-        return toResponse(socioRepository.save(socio));
+        Socio guardado = socioRepository.save(socio);
+        cajaService.liquidarPendientesPorBaja(guardado);
+        return toResponse(guardado);
     }
 
     @Transactional

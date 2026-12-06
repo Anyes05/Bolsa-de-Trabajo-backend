@@ -15,6 +15,8 @@ import uy.ccisj.api.socio.dto.GenerarFacturacionDTO;
 
 @Component
 public class FacturacionMensualScheduler {
+    /** Zona horaria de la facturación: define qué mes es el período en curso. */
+    public static final ZoneId ZONA = ZoneId.of("America/Montevideo");
     private static final Logger LOGGER = LoggerFactory.getLogger(FacturacionMensualScheduler.class);
     private final TarifaService tarifaService;
 
@@ -25,7 +27,7 @@ public class FacturacionMensualScheduler {
     @EventListener(ApplicationReadyEvent.class)
     @Scheduled(cron = "0 0 0 * * *", zone = "America/Montevideo")
     public void generarFacturacionDelMes() {
-        LocalDate periodoFacturar = LocalDate.now(ZoneId.of("America/Montevideo"))
+        LocalDate periodoFacturar = LocalDate.now(ZONA)
                 .withDayOfMonth(1)
                 .minusMonths(1);
         try {

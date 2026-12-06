@@ -1,9 +1,12 @@
 package uy.ccisj.api.comunicado;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -183,6 +186,43 @@ class ComunicadoServiceTest {
                         new ComunicadoCreateDTO(
                                 "Aviso", "Contenido", DestinatarioComunicado.SOCIOS, false)));
         verify(notificaciones, never()).saveAll(any());
+    }
+
+    @Test
+    void nuncaNotificaNiEnviaCorreoASociosInactivosOSinAcceso() {
+        User admin = user("admin@example.com", Role.ADMIN, true);
+        when(users.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(admin));
+        Socio habilitado = socio(user("ok@example.com", Role.SOCIO, true), "Habilitado");
+        Socio sinAcceso = socio(user("importado@example.com", Role.SOCIO, true), "Sin acceso");
+        sinAcceso.setAccesoHabilitado(false);
+        Socio deBaja = socio(user("baja@example.com", Role.SOCIO, true), "De baja");
+        deBaja.setEstadoMorosidad(EstadoMorosidad.INACTIVO);
+        // Aunque la consulta los devolviera, el servicio igual los descarta.
+        when(socios.findActivosWithUsuario()).thenReturn(List.of(habilitado, sinAcceso, deBaja));
+
+        var response = service.publish("admin@example.com",
+                new ComunicadoCreateDTO("Aviso", "Contenido", DestinatarioComunicado.SOCIOS, false));
+
+        assertEquals(1, response.destinatariosNotificados());
+        assertEquals(List.of("ok@example.com"), response.correosDestino());
+        verify(mail, never()).send(eq("importado@example.com"), anyString(), any(MailTemplate.Content.class));
+        verify(mail, never()).send(eq("baja@example.com"), anyString(), any(MailTemplate.Content.class));
+    }
+
+    @Test
+    void soloSociosActivosConAccesoPuedenRecibirComunicados() {
+        Socio habilitado = socio(user("ok@example.com", Role.SOCIO, true), "Habilitado");
+        Socio sinAcceso = socio(user("x@example.com", Role.SOCIO, true), "Sin acceso");
+        sinAcceso.setAccesoHabilitado(false);
+        Socio deBaja = socio(user("y@example.com", Role.SOCIO, true), "De baja");
+        deBaja.setEstadoMorosidad(EstadoMorosidad.INACTIVO);
+        Socio usuarioInactivo = socio(user("z@example.com", Role.SOCIO, false), "Usuario inactivo");
+
+        assertTrue(ComunicadoService.puedeRecibirComunicados(habilitado));
+        assertFalse(ComunicadoService.puedeRecibirComunicados(sinAcceso));
+        assertFalse(ComunicadoService.puedeRecibirComunicados(deBaja));
+        assertFalse(ComunicadoService.puedeRecibirComunicados(usuarioInactivo));
+        assertFalse(ComunicadoService.puedeRecibirComunicados(socio(null, "Sin cuenta")));
     }
 
     @Test

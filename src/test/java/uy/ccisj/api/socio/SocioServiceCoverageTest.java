@@ -755,6 +755,8 @@ class SocioServiceCoverageTest {
         assertNotNull(dto.fechaBaja());
         verify(users).save(user);
         verify(socios).save(socio);
+        // Mes vencido: los reintegros pendientes de facturar no se pierden con la baja.
+        verify(caja).liquidarPendientesPorBaja(socio);
     }
 
     @Test

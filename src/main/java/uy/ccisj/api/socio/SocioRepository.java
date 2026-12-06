@@ -28,6 +28,7 @@ public interface SocioRepository extends JpaRepository<Socio, Long> {
             join s.usuario u
             where u.activo = true
               and s.estadoMorosidad <> uy.ccisj.api.domain.EstadoMorosidad.INACTIVO
+              and s.accesoHabilitado = true
             order by s.razonSocial asc
             """)
     List<Socio> findActivosWithUsuario();
@@ -38,6 +39,7 @@ public interface SocioRepository extends JpaRepository<Socio, Long> {
             join s.usuario u
             where u.activo = true
               and s.estadoMorosidad <> uy.ccisj.api.domain.EstadoMorosidad.INACTIVO
+              and s.accesoHabilitado = true
               and s.esDirectivo = true
             order by s.razonSocial asc
             """)
@@ -48,6 +50,7 @@ public interface SocioRepository extends JpaRepository<Socio, Long> {
             join s.usuario u
             where u.activo = true
               and s.estadoMorosidad <> :inactivo
+              and s.accesoHabilitado = true
             """)
     long countActivos(EstadoMorosidad inactivo);
 
@@ -56,6 +59,7 @@ public interface SocioRepository extends JpaRepository<Socio, Long> {
             join s.usuario u
             where u.activo = true
               and s.estadoMorosidad <> :inactivo
+              and s.accesoHabilitado = true
               and s.esDirectivo = true
             """)
     long countDirectivosActivos(EstadoMorosidad inactivo);
