@@ -9,8 +9,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -20,26 +19,31 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
-import uy.ccisj.api.mail.MailNotificationService;
 import uy.ccisj.api.mail.MailTemplate;
-import uy.ccisj.api.notificacion.Notificacion;
-import uy.ccisj.api.notificacion.NotificacionRepository;
+import uy.ccisj.api.oferta.EstadoPostulacion;
+import uy.ccisj.api.oferta.PostulacionAvisos;
 import uy.ccisj.api.storage.S3StorageService;
 import uy.ccisj.api.user.Role;
 import uy.ccisj.api.user.User;
 import uy.ccisj.api.user.UserRepository;
 
+/** «Contactar» desde la bolsa: cambia el estado de la postulación y avisa al postulante una sola vez. */
 class SocioBolsaNotificationTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final UserRepository users = mock(UserRepository.class);
     private final SocioRepository socios = mock(SocioRepository.class);
-    private final MailNotificationService mail = mock(MailNotificationService.class);
-    private final NotificacionRepository notifications = mock(NotificacionRepository.class);
+    private final PostulacionAvisos avisos = mock(PostulacionAvisos.class);
+    private final PlatformTransactionManager transacciones = mock(PlatformTransactionManager.class);
     private final Authentication auth = mock(Authentication.class);
     private final User applicant = new User("applicant@example.test", null, "hash", Role.POSTULANTE);
     private final SocioBolsaController controller = new SocioBolsaController(
-            jdbc, users, socios, mock(S3StorageService.class), mail, notifications, 15);
+            jdbc, users, socios, mock(S3StorageService.class), avisos, transacciones, 15);
+    private final PostulacionAvisos.Envio envio = new PostulacionAvisos.Envio("applicant@example.test",
+            "CCISJ — Avance en el proceso de selección — Asistente administrativo",
+            MailTemplate.simple("Aviso", "Hola,", "Texto"), "company@example.test");
 
     @BeforeEach
     void setUp() {
@@ -52,19 +56,18 @@ class SocioBolsaNotificationTest {
         when(socioUser.getId()).thenReturn(3L);
         when(socios.findByUsuarioId(3L)).thenReturn(Optional.of(socio));
         when(socio.getId()).thenReturn(7L);
-        when(users.getReferenceById(99L)).thenReturn(applicant);
-        when(mail.isConfigured()).thenReturn(true);
+        when(transacciones.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+        when(avisos.registrar(eq(55L), any())).thenReturn(envio);
+        when(avisos.enviar(envio)).thenReturn(true);
     }
 
-    private void recipient(boolean exists) throws Exception {
+    private void postulacion(boolean existe, String estado) throws Exception {
         ResultSet rs = mock(ResultSet.class);
-        when(rs.next()).thenReturn(exists);
-        when(rs.getLong("postulante_usuario_id")).thenReturn(99L);
-        when(rs.getString("postulante_nombre")).thenReturn("Persona de prueba");
+        when(rs.next()).thenReturn(existe);
+        when(rs.getLong("postulacion_id")).thenReturn(55L);
+        when(rs.getString("estado")).thenReturn(estado);
         when(rs.getString("postulante_email")).thenReturn("applicant@example.test");
-        when(rs.getString("razon_social")).thenReturn("Empresa de prueba");
         when(rs.getString("socio_email")).thenReturn("company@example.test");
-        when(rs.getString("oferta_titulo")).thenReturn("Asistente administrativo");
         when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<ResultSetExtractor<Object>>any(),
                 eq(7L), eq(42L), eq(12L))).thenAnswer(invocation -> {
                     ResultSetExtractor<Object> extractor = invocation.getArgument(1);
@@ -72,68 +75,84 @@ class SocioBolsaNotificationTest {
                 });
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void savesSameOutcomeAndContentForTheEmailRecipient(boolean selected) throws Exception {
-        recipient(true);
-        controller.notifyApplicant(auth, 12L, new SocioBolsaController.ContactNotificationRequest(selected, 42L));
+    @ParameterizedTest(name = "{0} + seleccionado={1} → {2}")
+    @CsvSource({
+        "RECIBIDA, true, CONTACTADA",
+        "REVISADA, true, CONTACTADA",
+        "RECIBIDA, false, DESCARTADA",
+        "REVISADA, false, DESCARTADA",
+        "CONTACTADA, false, DESCARTADA",
+    })
+    void cambiaElEstadoYAvisaConElMismoAvisoQueLasOfertas(String actual, boolean seleccionado, EstadoPostulacion destino)
+            throws Exception {
+        postulacion(true, actual);
 
-        var notice = ArgumentCaptor.forClass(Notificacion.class);
-        var content = ArgumentCaptor.forClass(MailTemplate.Content.class);
-        var subject = ArgumentCaptor.forClass(String.class);
-        var order = inOrder(notifications, mail);
-        order.verify(notifications).saveAndFlush(notice.capture());
-        order.verify(mail).send(eq("applicant@example.test"), subject.capture(), content.capture(),
-                eq("company@example.test"));
-        assertSame(applicant, notice.getValue().getUsuario());
-        assertTrue(subject.getValue().contains("Asistente administrativo"));
-        assertTrue(subject.getValue().contains(notice.getValue().getTitulo()));
-        assertEquals(content.getValue().plain(), notice.getValue().getCuerpo());
-        assertTrue(notice.getValue().getCuerpo().contains(selected
-                ? "ha sido seleccionada para continuar" : "no ha sido seleccionada para continuar"));
-        assertTrue(notice.getValue().getCuerpo().contains("Empresa de prueba"));
-        assertTrue(notice.getValue().getCuerpo().contains("Oferta laboral: Asistente administrativo"));
-        assertTrue(content.getValue().html().contains("Asistente administrativo"));
-        assertTrue(content.getValue().html().contains("Empresa de prueba"));
-        if (selected) assertTrue(content.getValue().plain().contains("no constituye una confirmación de contratación"));
+        var respuesta = controller.notifyApplicant(auth, 12L,
+                new SocioBolsaController.ContactNotificationRequest(seleccionado, 42L));
+
+        var orden = inOrder(jdbc, avisos, transacciones);
+        orden.verify(jdbc).update("UPDATE postulaciones SET estado = ? WHERE id = ?", destino.name(), 55L);
+        orden.verify(avisos).registrar(55L, destino);
+        // El correo sale recién después de confirmar la transacción.
+        orden.verify(transacciones).commit(any());
+        orden.verify(avisos).enviar(envio);
+        assertEquals(destino, respuesta.estado());
+        assertEquals("La postulación pasó a «" + destino.etiqueta() + "». Notificación enviada a applicant@example.test.",
+                respuesta.message());
         verify(jdbc).query(argThat(sql -> sql.contains("o.socio_id = s.id AND o.id = ?")
-                        && sql.contains("a.perfil_laboral_id = pl.id AND a.postulante_id = p.id")),
+                        && sql.contains("a.perfil_laboral_id = pl.id AND a.postulante_id = p.id")
+                        && sql.contains("FOR UPDATE OF a")),
                 org.mockito.ArgumentMatchers.<ResultSetExtractor<Object>>any(), eq(7L), eq(42L), eq(12L));
-        assertFalse(notice.getValue().isLeida());
-        assertFalse(notice.getValue().isPopup());
+    }
+
+    @ParameterizedTest(name = "{0} + seleccionado={1} no avisa de nuevo")
+    @CsvSource({"CONTACTADA, true", "SELECCIONADA, true", "DESCARTADA, false"})
+    void siElEstadoNoCambiaNoVuelveAAvisar(EstadoPostulacion actual, boolean seleccionado) throws Exception {
+        postulacion(true, actual.name());
+
+        var respuesta = controller.notifyApplicant(auth, 12L,
+                new SocioBolsaController.ContactNotificationRequest(seleccionado, 42L));
+
+        assertEquals(actual, respuesta.estado());
+        assertEquals("La postulación ya estaba en «" + actual.etiqueta() + "»; no se envió un aviso nuevo.", respuesta.message());
+        verify(jdbc, never()).update(anyString(), any(), any());
+        verifyNoInteractions(avisos);
+    }
+
+    @ParameterizedTest(name = "{0} + seleccionado={1} → 409")
+    @CsvSource({"DESCARTADA, true", "SELECCIONADA, false"})
+    void unEstadoFinalNoCambiaDeSentido(EstadoPostulacion actual, boolean seleccionado) throws Exception {
+        postulacion(true, actual.name());
+
+        var error = assertThrows(ResponseStatusException.class, () -> controller.notifyApplicant(auth, 12L,
+                new SocioBolsaController.ContactNotificationRequest(seleccionado, 42L)));
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatusCode());
+        verify(transacciones).rollback(any());
+        verify(jdbc, never()).update(anyString(), any(), any());
+        verifyNoInteractions(avisos);
     }
 
     @Test
-    void ifTheEmailFailsTheBellNoticeIsKeptAndTheSocioIsTold() throws Exception {
-        recipient(true);
-        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SMTP caído")).when(mail)
-                .send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
+    void siElCorreoFallaElCambioYLaCampanaQuedanYElSocioLoSabe() throws Exception {
+        postulacion(true, "REVISADA");
+        when(avisos.enviar(envio)).thenReturn(false);
 
         var respuesta = controller.notifyApplicant(auth, 12L, new SocioBolsaController.ContactNotificationRequest(true, 42L));
 
-        verify(notifications).saveAndFlush(any(Notificacion.class));
-        assertEquals("El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.", respuesta.message());
+        verify(transacciones).commit(any());
+        assertEquals("La postulación pasó a «Contactada». El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.",
+                respuesta.message());
     }
 
     @Test
-    void withoutSmtpTheBellNoticeIsKeptAndNoEmailIsAttempted() throws Exception {
-        recipient(true);
-        when(mail.isConfigured()).thenReturn(false);
-
-        var respuesta = controller.notifyApplicant(auth, 12L, new SocioBolsaController.ContactNotificationRequest(false, 42L));
-
-        verify(notifications).saveAndFlush(any(Notificacion.class));
-        verify(mail, never()).send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
-        assertEquals("El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.", respuesta.message());
-    }
-
-    @Test
-    void missingRecipientDoesNotSendOrSave() throws Exception {
-        recipient(false);
+    void missingRecipientDoesNotChangeOrNotify() throws Exception {
+        postulacion(false, "RECIBIDA");
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
                 () -> controller.notifyApplicant(auth, 12L,
                         new SocioBolsaController.ContactNotificationRequest(true, 42L))).getStatusCode());
-        verifyNoInteractions(mail, notifications);
+        verify(jdbc, never()).update(anyString(), any(), any());
+        verifyNoInteractions(avisos);
     }
 
     @Test
@@ -142,31 +161,17 @@ class SocioBolsaNotificationTest {
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
                 () -> controller.notifyApplicant(auth, 12L,
                         new SocioBolsaController.ContactNotificationRequest(true, 42L))).getStatusCode());
-        verifyNoInteractions(jdbc, mail, notifications);
+        verifyNoInteractions(jdbc, avisos, transacciones);
     }
 
     @Test
-    void databaseFailurePreventsEmail() throws Exception {
-        recipient(true);
-        doThrow(new IllegalStateException("database unavailable")).when(notifications).saveAndFlush(any());
+    void databaseFailurePreventsTheEmail() throws Exception {
+        postulacion(true, "RECIBIDA");
+        doThrow(new IllegalStateException("database unavailable")).when(avisos).registrar(anyLong(), any());
         assertThrows(IllegalStateException.class, () -> controller.notifyApplicant(auth, 12L,
                 new SocioBolsaController.ContactNotificationRequest(false, 42L)));
-        verifyNoInteractions(mail);
-    }
-
-    @Test
-    void smtpFailureKeepsTheBellNoticeWithoutRollingBack() throws Exception {
-        recipient(true);
-        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "SMTP unavailable"))
-                .when(mail).send(anyString(), anyString(), any(MailTemplate.Content.class), anyString());
-        // Antes una falla de SMTP revertía todo y el postulante no recibía ni la campana ni el correo.
-        var respuesta = assertDoesNotThrow(() -> controller.notifyApplicant(auth, 12L,
-                new SocioBolsaController.ContactNotificationRequest(false, 42L)));
-        verify(notifications).saveAndFlush(any(Notificacion.class));
-        assertTrue(respuesta.message().contains("no se pudo enviar el correo"));
-        assertNotNull(SocioBolsaController.class.getMethod("notifyApplicant",
-                Authentication.class, Long.class, SocioBolsaController.ContactNotificationRequest.class)
-                .getAnnotation(org.springframework.transaction.annotation.Transactional.class));
+        verify(transacciones).rollback(any());
+        verify(avisos, never()).enviar(any());
     }
 
     @Test
@@ -179,16 +184,17 @@ class SocioBolsaNotificationTest {
                     .contentType("application/json").content(body).principal(auth))
                     .andExpect(status().isBadRequest());
         }
-        verifyNoInteractions(jdbc, mail, notifications);
+        verifyNoInteractions(jdbc, avisos);
     }
 
     @Test
-    void listsRealApplicationsWithTheirOfferAndProfileScopedToTheCompany() throws Exception {
+    void listsRealApplicationsWithTheirOfferProfileAndStatusScopedToTheCompany() throws Exception {
         ResultSet rs = mock(ResultSet.class);
         when(rs.getLong("oferta_id")).thenReturn(42L);
         when(rs.getString("oferta_titulo")).thenReturn("Asistente administrativo");
         when(rs.getLong("perfil_id")).thenReturn(12L);
         when(rs.getString("perfil_nombre")).thenReturn("Administración");
+        when(rs.getString("estado")).thenReturn("REVISADA");
         when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), eq(7L), eq(33L)))
                 .thenAnswer(invocation -> {
                     RowMapper<Object> mapper = invocation.getArgument(1);
@@ -199,20 +205,21 @@ class SocioBolsaNotificationTest {
         assertEquals(42L, applications.getFirst().ofertaId());
         assertEquals("Asistente administrativo", applications.getFirst().ofertaTitulo());
         assertEquals(12L, applications.getFirst().perfilId());
+        assertEquals("REVISADA", applications.getFirst().estado());
         verify(jdbc).query(argThat(sql -> sql.contains("o.socio_id = ?") && sql.contains("WHERE p.id = ?")
                         && sql.contains("p.id = pl.postulante_id")),
                 org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), eq(7L), eq(33L));
     }
 
     @Test
-    void unrelatedOfferOrProfileDoesNotSendOrSave() throws Exception {
-        recipient(true);
+    void unrelatedOfferOrProfileDoesNotChangeOrNotify() throws Exception {
+        postulacion(true, "RECIBIDA");
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
                 () -> controller.notifyApplicant(auth, 12L,
                         new SocioBolsaController.ContactNotificationRequest(true, 777L))).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
                 () -> controller.notifyApplicant(auth, 88L,
                         new SocioBolsaController.ContactNotificationRequest(false, 42L))).getStatusCode());
-        verifyNoInteractions(mail, notifications);
+        verifyNoInteractions(avisos);
     }
 }

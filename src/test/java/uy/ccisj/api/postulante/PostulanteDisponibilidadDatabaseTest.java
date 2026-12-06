@@ -89,7 +89,8 @@ class PostulanteDisponibilidadDatabaseTest {
         when(socio.getId()).thenReturn(123L);
         when(socios.findByUsuarioId(123L)).thenReturn(Optional.of(socio));
         bolsa = new SocioBolsaController(jdbc, users, socios, mock(S3StorageService.class),
-                mock(MailNotificationService.class), mock(NotificacionRepository.class), 15);
+                mock(uy.ccisj.api.oferta.PostulacionAvisos.class),
+                mock(org.springframework.transaction.PlatformTransactionManager.class), 15);
         admin = new AdminPostulanteController(jdbc, users, mock(S3StorageService.class), 15);
     }
 

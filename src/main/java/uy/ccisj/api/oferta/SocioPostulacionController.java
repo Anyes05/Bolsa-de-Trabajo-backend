@@ -49,6 +49,14 @@ public class SocioPostulacionController {
     @GetMapping("/ofertas/{ofertaId}/postulaciones")
     public List<ReceivedApplication> list(Authentication authentication, @PathVariable Long ofertaId) {
         Long socioId = requireEligibleSocio(authentication.getName());
+        return postulacionesDeOferta(jdbcTemplate, ofertaId, socioId);
+    }
+
+    /**
+     * Postulaciones de una oferta con los datos del perfil y del CV. Con {@code socioId} solo devuelve las de
+     * ofertas de ese socio; sin él (vista del administrador) las de cualquier oferta.
+     */
+    static List<ReceivedApplication> postulacionesDeOferta(JdbcTemplate jdbcTemplate, Long ofertaId, Long socioId) {
         return jdbcTemplate.query("""
                 SELECT a.id, a.estado, a.fecha, pl.id AS perfil_id, po.nombre_completo, po.telefono,
                        po.cedula_identidad, po.zona_residencia, pl.nombre AS perfil_nombre,
@@ -57,7 +65,7 @@ public class SocioPostulacionController {
                        COALESCE(string_agg(DISTINCT r.nombre_rubro, '|'), '') AS rubros,
                        cv.id AS cv_id, cv.nombre_archivo, cv.size_bytes
                   FROM postulaciones a
-                  JOIN ofertas_empleo o ON o.id = a.oferta_id AND o.socio_id = ?
+                  JOIN ofertas_empleo o ON o.id = a.oferta_id AND o.socio_id = COALESCE(CAST(? AS BIGINT), o.socio_id)
                   JOIN postulantes po ON po.id = a.postulante_id
                   JOIN perfiles_laborales pl ON pl.id = a.perfil_laboral_id
                   LEFT JOIN perfil_rubros pr ON pr.perfil_id = pl.id
@@ -90,7 +98,7 @@ public class SocioPostulacionController {
         Postulacion application = postulacionRepository.findByIdAndOfertaSocioId(postulacionId, socioId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Postulación no encontrada"));
         EstadoPostulacion anterior = application.getEstado();
-        if (!canTransition(anterior, estado)) {
+        if (!anterior.puedePasarA(estado)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El estado solicitado no es una transición válida");
         }
         application.setEstado(estado);
@@ -126,18 +134,7 @@ public class SocioPostulacionController {
         return socio.getId();
     }
 
-    private boolean canTransition(EstadoPostulacion current, EstadoPostulacion next) {
-        if (current == next) return true;
-        return switch (current) {
-            case RECIBIDA -> next == EstadoPostulacion.REVISADA || next == EstadoPostulacion.DESCARTADA;
-            case REVISADA -> next == EstadoPostulacion.CONTACTADA || next == EstadoPostulacion.SELECCIONADA
-                    || next == EstadoPostulacion.DESCARTADA;
-            case CONTACTADA -> next == EstadoPostulacion.SELECCIONADA || next == EstadoPostulacion.DESCARTADA;
-            case SELECCIONADA, DESCARTADA -> false;
-        };
-    }
-
-    private String formatDate(OffsetDateTime date) {
+    private static String formatDate(OffsetDateTime date) {
         return date.format(APPLICATION_DATE_FORMAT);
     }
 

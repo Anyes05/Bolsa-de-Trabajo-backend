@@ -34,17 +34,48 @@ public class PostulacionAvisos {
             @Value("${app.web-url:https://ccisj.cloud-ip.cc}") String webUrl) {
         this.jdbc = jdbc;
         this.mail = mail;
-        this.webUrl = webUrl.trim().replaceAll("/+$", "");
+        String url = webUrl.trim();
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        this.webUrl = url;
     }
 
     record Destinatario(Long usuarioId, String nombre, String email, String oferta, String empresa, String correoEmpresa) {}
 
     record Aviso(String titulo, String cuerpo, MailTemplate.Content correo, String responderA) {}
 
-    /** Se llama dentro de la transacción del cambio de estado, solo si el estado realmente cambió. */
+    /** Correo listo para enviar al postulante, una vez guardado el aviso de la campana. */
+    public record Envio(String email, String asunto, MailTemplate.Content correo, String responderA) {}
+
+    /**
+     * Se llama dentro de la transacción del cambio de estado, solo si el estado realmente cambió. El correo
+     * sale cuando la transacción se confirma.
+     */
     public void estadoActualizado(Long postulacionId, EstadoPostulacion estado) {
-        if (estado == EstadoPostulacion.RECIBIDA) {
+        Envio envio = registrar(postulacionId, estado);
+        if (envio == null) {
             return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    enviar(envio);
+                }
+            });
+        } else {
+            enviar(envio);
+        }
+    }
+
+    /**
+     * Guarda el aviso de la campana del postulante (en la transacción en curso) y devuelve el correo que
+     * corresponde enviar. Devuelve null si no hay a quién avisar: estado recibida o postulante inactivo.
+     */
+    public Envio registrar(Long postulacionId, EstadoPostulacion estado) {
+        if (estado == EstadoPostulacion.RECIBIDA) {
+            return null;
         }
         Destinatario destinatario = jdbc.query("""
                 SELECT u.id AS usuario_id, p.nombre_completo, u.email, o.titulo, s.razon_social,
@@ -62,26 +93,18 @@ public class PostulacionAvisos {
                 : null, postulacionId);
         if (destinatario == null) {
             LOGGER.info("Aviso de estado omitido: la postulación {} no tiene un postulante activo", postulacionId);
-            return;
+            return null;
         }
         Aviso aviso = aviso(estado, destinatario);
         jdbc.update("INSERT INTO notificaciones (usuario_id, titulo, cuerpo, popup) VALUES (?, ?, ?, FALSE)",
                 destinatario.usuarioId(), aviso.titulo(), aviso.cuerpo());
-        String asunto = "CCISJ — " + aviso.titulo() + " — " + destinatario.oferta();
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    enviar(destinatario.email(), asunto, aviso);
-                }
-            });
-        } else {
-            enviar(destinatario.email(), asunto, aviso);
-        }
+        return new Envio(destinatario.email(), "CCISJ — " + aviso.titulo() + " — " + destinatario.oferta(),
+                aviso.correo(), aviso.responderA());
     }
 
     Aviso aviso(EstadoPostulacion estado, Destinatario d) {
         String oferta = "«" + d.oferta() + "»";
+        String laEmpresa = "La empresa " + d.empresa();
         boolean conContacto = estado == EstadoPostulacion.CONTACTADA || estado == EstadoPostulacion.SELECCIONADA;
         String correoEmpresa = d.correoEmpresa() == null || d.correoEmpresa().isBlank() ? null : d.correoEmpresa().trim();
         String titulo;
@@ -91,20 +114,20 @@ public class PostulacionAvisos {
             case REVISADA -> {
                 titulo = "Tu postulación fue revisada";
                 cuerpo = d.empresa() + " revisó tu postulación a " + oferta + ".";
-                parrafos.add("La empresa " + d.empresa() + " revisó tu postulación a la oferta " + oferta + ".");
+                parrafos.add(laEmpresa + " revisó tu postulación a la oferta " + oferta + ".");
                 parrafos.add("Te vamos a avisar por la campana de la Bolsa de Empleo y por correo cuando haya novedades.");
             }
             case CONTACTADA -> {
                 titulo = "Avance en el proceso de selección";
                 cuerpo = d.empresa() + " quiere contactarte por tu postulación a " + oferta + "."
                         + (correoEmpresa == null ? "" : " Podés escribirle a " + correoEmpresa + ".");
-                parrafos.add("La empresa " + d.empresa() + " quiere contactarte por tu postulación a la oferta " + oferta + ".");
+                parrafos.add(laEmpresa + " quiere contactarte por tu postulación a la oferta " + oferta + ".");
             }
             case SELECCIONADA -> {
                 titulo = "Tu postulación fue seleccionada";
                 cuerpo = d.empresa() + " seleccionó tu postulación a " + oferta + "."
                         + (correoEmpresa == null ? "" : " Para coordinar los próximos pasos, escribile a " + correoEmpresa + ".");
-                parrafos.add("La empresa " + d.empresa() + " seleccionó tu postulación a la oferta " + oferta + ".");
+                parrafos.add(laEmpresa + " seleccionó tu postulación a la oferta " + oferta + ".");
                 parrafos.add("Esta comunicación no constituye una confirmación de contratación.");
             }
             default -> {
@@ -119,7 +142,7 @@ public class PostulacionAvisos {
         List<MailTemplate.Detail> detalles = new ArrayList<>(List.of(
                 new MailTemplate.Detail("Oferta laboral", d.oferta()),
                 new MailTemplate.Detail("Empresa", d.empresa()),
-                new MailTemplate.Detail("Estado", etiqueta(estado))));
+                new MailTemplate.Detail("Estado", estado.etiqueta())));
         String responderA = null;
         if (conContacto && correoEmpresa != null) {
             parrafos.add("Podés comunicarte con la empresa escribiendo a " + correoEmpresa
@@ -139,26 +162,21 @@ public class PostulacionAvisos {
         return new Aviso(titulo, cuerpo, correo, responderA);
     }
 
-    private static String etiqueta(EstadoPostulacion estado) {
-        return switch (estado) {
-            case RECIBIDA -> "Recibida";
-            case REVISADA -> "Revisada";
-            case CONTACTADA -> "Contactada";
-            case SELECCIONADA -> "Seleccionada";
-            case DESCARTADA -> "Descartada";
-        };
-    }
-
-    /** Envía el correo sin propagar fallas: el aviso en la campana ya quedó guardado. */
-    void enviar(String email, String asunto, Aviso aviso) {
+    /**
+     * Envía el correo sin propagar fallas: el aviso en la campana ya quedó guardado. Devuelve true solo si
+     * el servidor de correo lo aceptó.
+     */
+    public boolean enviar(Envio envio) {
         if (!mail.isConfigured()) {
             LOGGER.info("Correo de estado de postulación omitido: SMTP no configurado");
-            return;
+            return false;
         }
         try {
-            mail.send(email, asunto, aviso.correo(), aviso.responderA());
+            mail.send(envio.email(), envio.asunto(), envio.correo(), envio.responderA());
+            return true;
         } catch (RuntimeException exception) {
             LOGGER.warn("No se pudo enviar el correo de estado de postulación: {}", exception.getMessage());
+            return false;
         }
     }
 }

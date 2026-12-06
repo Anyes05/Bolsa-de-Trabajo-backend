@@ -1,9 +1,8 @@
 package uy.ccisj.api.socio;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -11,7 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,10 +24,8 @@ import uy.ccisj.api.auth.ProfilePhotoService;
 import uy.ccisj.api.common.ApplicantListing;
 import uy.ccisj.api.common.ApplicantViews;
 import uy.ccisj.api.common.ListQuery;
-import uy.ccisj.api.mail.MailNotificationService;
-import uy.ccisj.api.mail.MailTemplate;
-import uy.ccisj.api.notificacion.Notificacion;
-import uy.ccisj.api.notificacion.NotificacionRepository;
+import uy.ccisj.api.oferta.EstadoPostulacion;
+import uy.ccisj.api.oferta.PostulacionAvisos;
 import uy.ccisj.api.storage.S3StorageService;
 import uy.ccisj.api.user.Role;
 import uy.ccisj.api.user.UserRepository;
@@ -35,26 +33,24 @@ import uy.ccisj.api.user.UserRepository;
 @RestController
 @RequestMapping("/socio/bolsa")
 public class SocioBolsaController {
-    private static final Logger LOGGER = LoggerFactory.getLogger(SocioBolsaController.class);
     private final JdbcTemplate jdbcTemplate;
     private final UserRepository userRepository;
     private final SocioRepository socioRepository;
-        private final S3StorageService storageService;
-        private final MailNotificationService mailNotificationService;
-        private final NotificacionRepository notificacionRepository;
-        private final int presignedMinutes;
+    private final S3StorageService storageService;
+    private final PostulacionAvisos avisos;
+    private final TransactionTemplate transactionTemplate;
+    private final int presignedMinutes;
 
     public SocioBolsaController(JdbcTemplate jdbcTemplate, UserRepository userRepository,
                         SocioRepository socioRepository, S3StorageService storageService,
-                        MailNotificationService mailNotificationService,
-                        NotificacionRepository notificacionRepository,
+                        PostulacionAvisos avisos, PlatformTransactionManager transactionManager,
                         @Value("${app.storage.presigned-minutes:15}") int presignedMinutes) {
         this.jdbcTemplate = jdbcTemplate;
         this.userRepository = userRepository;
         this.socioRepository = socioRepository;
         this.storageService = storageService;
-        this.mailNotificationService = mailNotificationService;
-        this.notificacionRepository = notificacionRepository;
+        this.avisos = avisos;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.presignedMinutes = presignedMinutes;
     }
 
@@ -187,7 +183,8 @@ public class SocioBolsaController {
     public List<ContactApplication> contactApplications(Authentication authentication, @PathVariable Long postulanteId) {
         Long socioId = requireEligibleSocio(authentication.getName());
         return jdbcTemplate.query("""
-                SELECT o.id AS oferta_id, o.titulo AS oferta_titulo, pl.id AS perfil_id, pl.nombre AS perfil_nombre
+                SELECT o.id AS oferta_id, o.titulo AS oferta_titulo, pl.id AS perfil_id, pl.nombre AS perfil_nombre,
+                       a.estado
                   FROM postulaciones a
                   JOIN ofertas_empleo o ON o.id = a.oferta_id AND o.socio_id = ?
                   JOIN perfiles_laborales pl ON pl.id = a.perfil_laboral_id AND pl.visible = TRUE
@@ -197,18 +194,40 @@ public class SocioBolsaController {
                  ORDER BY a.fecha DESC, a.id DESC
                 """, (rs, rowNum) -> new ContactApplication(
                         rs.getLong("oferta_id"), rs.getString("oferta_titulo"),
-                        rs.getLong("perfil_id"), rs.getString("perfil_nombre")), socioId, postulanteId);
+                        rs.getLong("perfil_id"), rs.getString("perfil_nombre"), rs.getString("estado")),
+                socioId, postulanteId);
     }
 
-        @PostMapping("/{profileId}/notificacion")
-        @Transactional
-        public ContactNotification notifyApplicant(Authentication authentication, @PathVariable Long profileId,
+    /**
+     * «Contactar» desde la bolsa: el socio comunica el resultado de una postulación a una de sus ofertas.
+     * Seleccionado la pasa a contactada (o la deja en seleccionada) y no seleccionado, a descartada. El aviso al
+     * postulante (campana y correo) es el mismo que cuando el socio cambia el estado desde sus ofertas, y sale una
+     * sola vez por cambio. El correo se envía después de confirmar el cambio, para poder decirle al socio si salió.
+     */
+    @PostMapping("/{profileId}/notificacion")
+    public ContactNotification notifyApplicant(Authentication authentication, @PathVariable Long profileId,
             @Valid @RequestBody ContactNotificationRequest request) {
         Long socioId = requireEligibleSocio(authentication.getName());
-        ContactRecipient recipient = jdbcTemplate.query("""
-            SELECT u.id AS postulante_usuario_id, p.nombre_completo AS postulante_nombre, u.email AS postulante_email,
-                   s.razon_social, COALESCE(NULLIF(s.email_contacto, ''), socio_usuario.email) AS socio_email,
-                   o.titulo AS oferta_titulo
+        Contacto contacto = Objects.requireNonNull(
+                transactionTemplate.execute(status -> registrarContacto(socioId, profileId, request)));
+        String estado = "«" + contacto.estado().etiqueta() + "»";
+        if (contacto.envio() == null) {
+            return new ContactNotification("La postulación ya estaba en " + estado + "; no se envió un aviso nuevo.",
+                    contacto.estado());
+        }
+        boolean correoEnviado = avisos.enviar(contacto.envio());
+        return new ContactNotification(correoEnviado
+                ? "La postulación pasó a " + estado + ". Notificación enviada a " + contacto.envio().email() + "."
+                : "La postulación pasó a " + estado + ". El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.",
+                contacto.estado());
+    }
+
+    /** Valida la postulación, cambia su estado y guarda el aviso de la campana, todo en la misma transacción. */
+    private Contacto registrarContacto(Long socioId, Long profileId, ContactNotificationRequest request) {
+        // FOR UPDATE: si el socio confirma dos veces seguidas, la segunda espera a la primera y ya no avisa de nuevo.
+        Postulacion postulacion = jdbcTemplate.query("""
+            SELECT a.id AS postulacion_id, a.estado, u.email AS postulante_email,
+                   COALESCE(NULLIF(s.email_contacto, ''), socio_usuario.email) AS socio_email
               FROM perfiles_laborales pl
               JOIN postulantes p ON p.id = pl.postulante_id AND p.visible = TRUE
               JOIN usuarios u ON u.id = p.usuario_id AND u.activo = TRUE
@@ -217,64 +236,42 @@ public class SocioBolsaController {
               JOIN postulaciones a ON a.perfil_laboral_id = pl.id AND a.postulante_id = p.id
               JOIN ofertas_empleo o ON o.id = a.oferta_id AND o.socio_id = s.id AND o.id = ?
              WHERE pl.id = ? AND pl.visible = TRUE
+               FOR UPDATE OF a
             """, rs -> rs.next()
-                ? new ContactRecipient(rs.getLong("postulante_usuario_id"), rs.getString("postulante_nombre"), rs.getString("postulante_email"),
-                    rs.getString("razon_social"), rs.getString("socio_email"), rs.getString("oferta_titulo"))
+                ? new Postulacion(rs.getLong("postulacion_id"), EstadoPostulacion.valueOf(rs.getString("estado")),
+                        rs.getString("postulante_email"), rs.getString("socio_email"))
                 : null, socioId, request.ofertaId(), profileId);
-        if (recipient == null || recipient.applicantEmail() == null || recipient.applicantEmail().isBlank()
-            || recipient.socioEmail() == null || recipient.socioEmail().isBlank()) {
+        if (postulacion == null || postulacion.postulanteEmail() == null || postulacion.postulanteEmail().isBlank()
+                || postulacion.socioEmail() == null || postulacion.socioEmail().isBlank()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                     "No se encontró una postulación a esta oferta de tu empresa con datos de contacto disponibles");
         }
+        EstadoPostulacion destino = destinoDelContacto(postulacion.estado(), request.selected());
+        if (destino == postulacion.estado()) {
+            return new Contacto(destino, null);
+        }
+        jdbcTemplate.update("UPDATE postulaciones SET estado = ? WHERE id = ?", destino.name(), postulacion.id());
+        return new Contacto(destino, avisos.registrar(postulacion.id(), destino));
+    }
 
-        boolean selected = request.selected();
-        String title = selected ? "Avance en el proceso de selección" : "Resultado del proceso de selección";
-        String subject = "CCISJ — " + title + " — " + recipient.offerTitle();
-        String outcome = selected
-                ? "Le informamos que su postulación para la oferta «" + recipient.offerTitle()
-                        + "» de " + recipient.socioName() + " ha sido seleccionada para continuar en el proceso de selección."
-                : "Le informamos que, en esta oportunidad, su postulación para la oferta «"
-                        + recipient.offerTitle() + "» de " + recipient.socioName()
-                        + " no ha sido seleccionada para continuar en el proceso.";
-        var content = MailTemplate.build(
-                title,
-                "Estimado/a " + recipient.applicantName() + ":",
-                java.util.List.of(
-                        outcome,
-                        selected
-                                ? "Esta comunicación confirma el avance de su candidatura y no constituye una confirmación de contratación."
-                                : "Agradecemos su interés y el tiempo dedicado a presentar su candidatura. Le invitamos a consultar otras oportunidades en la Bolsa de Empleo del CCISJ.",
-                        "Para realizar consultas sobre este proceso, puede comunicarse con la empresa a través de "
-                                + recipient.socioEmail() + ". Si responde a este correo, su mensaje será dirigido a la empresa."),
-                java.util.List.of(
-                        new MailTemplate.Detail("Oferta laboral", recipient.offerTitle()),
-                        new MailTemplate.Detail("Empresa", recipient.socioName()),
-                        new MailTemplate.Detail("Resultado", selected ? "Seleccionado/a para la siguiente etapa" : "No seleccionado/a"),
-                        new MailTemplate.Detail("Correo de la empresa", recipient.socioEmail())),
-                null,
-                "Comunicación emitida a solicitud de la empresa a través de la Bolsa de Empleo del Centro Comercial e Industrial de San José.");
-        notificacionRepository.saveAndFlush(new Notificacion(
-                userRepository.getReferenceById(recipient.applicantUserId()), title, content.plain(), false));
-        // El aviso de la campana ya quedó guardado: si el correo falla, no se revierte y el socio lo sabe.
-        boolean correoEnviado = enviarCorreo(recipient.applicantEmail(), subject, content, recipient.socioEmail());
-        return new ContactNotification(correoEnviado
-                ? "Notificación enviada a " + recipient.applicantEmail()
-                : "El aviso quedó en la campana del postulante, pero no se pudo enviar el correo.");
+    /**
+     * Estado al que lleva «Contactar». Contactar implica que la empresa ya revisó la postulación, por eso puede
+     * pasar de recibida a contactada. Nunca vuelve atrás: una seleccionada no se descarta ni una descartada se
+     * selecciona.
+     */
+    static EstadoPostulacion destinoDelContacto(EstadoPostulacion actual, boolean seleccionado) {
+        if (seleccionado) {
+            if (actual == EstadoPostulacion.DESCARTADA) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "La postulación ya fue descartada: no se puede marcar como seleccionada.");
+            }
+            return actual == EstadoPostulacion.SELECCIONADA ? EstadoPostulacion.SELECCIONADA : EstadoPostulacion.CONTACTADA;
         }
-
-    /** Envía el correo al postulante sin propagar fallas; devuelve true solo si el servidor de correo lo aceptó. */
-    private boolean enviarCorreo(String destinatario, String asunto, MailTemplate.Content contenido, String responderA) {
-        if (!mailNotificationService.isConfigured()) {
-            LOGGER.info("Correo de contacto omitido: SMTP no configurado");
-            return false;
+        if (actual == EstadoPostulacion.SELECCIONADA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La postulación ya fue seleccionada: no se puede descartar.");
         }
-        try {
-            mailNotificationService.send(destinatario, asunto, contenido, responderA);
-            return true;
-        } catch (RuntimeException exception) {
-            LOGGER.warn("No se pudo enviar el correo de contacto al postulante: {}", exception.getMessage());
-            return false;
-        }
+        return EstadoPostulacion.DESCARTADA;
     }
 
     private Long requireEligibleSocio(String email) {
@@ -296,12 +293,13 @@ public class SocioBolsaController {
 
     public record CvLink(String url) {}
 
-    public record ContactApplication(Long ofertaId, String ofertaTitulo, Long perfilId, String perfilNombre) {}
+    public record ContactApplication(Long ofertaId, String ofertaTitulo, Long perfilId, String perfilNombre, String estado) {}
 
     public record ContactNotificationRequest(@NotNull Boolean selected, @NotNull @Positive Long ofertaId) {}
 
-    public record ContactNotification(String message) {}
+    public record ContactNotification(String message, EstadoPostulacion estado) {}
 
-    private record ContactRecipient(Long applicantUserId, String applicantName, String applicantEmail,
-            String socioName, String socioEmail, String offerTitle) {}
+    private record Postulacion(Long id, EstadoPostulacion estado, String postulanteEmail, String socioEmail) {}
+
+    private record Contacto(EstadoPostulacion estado, PostulacionAvisos.Envio envio) {}
 }

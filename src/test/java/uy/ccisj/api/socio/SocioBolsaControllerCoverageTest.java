@@ -17,8 +17,8 @@ import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.server.ResponseStatusException;
-import uy.ccisj.api.mail.MailNotificationService;
-import uy.ccisj.api.notificacion.NotificacionRepository;
+import org.springframework.transaction.PlatformTransactionManager;
+import uy.ccisj.api.oferta.PostulacionAvisos;
 import uy.ccisj.api.storage.S3StorageService;
 import uy.ccisj.api.user.Role;
 import uy.ccisj.api.user.User;
@@ -33,11 +33,11 @@ class SocioBolsaControllerCoverageTest {
     private final UserRepository users = mock(UserRepository.class);
     private final SocioRepository socios = mock(SocioRepository.class);
     private final S3StorageService storage = mock(S3StorageService.class);
-    private final MailNotificationService mail = mock(MailNotificationService.class);
-    private final NotificacionRepository notificaciones = mock(NotificacionRepository.class);
+    private final PostulacionAvisos avisos = mock(PostulacionAvisos.class);
+    private final PlatformTransactionManager transacciones = mock(PlatformTransactionManager.class);
     private final Authentication auth = mock(Authentication.class);
     private final SocioBolsaController controller = new SocioBolsaController(
-            jdbc, users, socios, storage, mail, notificaciones, 20);
+            jdbc, users, socios, storage, avisos, transacciones, 20);
     private final User socioUser = mock(User.class);
 
     @BeforeEach
@@ -218,12 +218,10 @@ class SocioBolsaControllerCoverageTest {
     private void destinatario(String emailPostulante, String emailEmpresa) throws Exception {
         ResultSet rs = mock(ResultSet.class);
         when(rs.next()).thenReturn(true);
-        when(rs.getLong("postulante_usuario_id")).thenReturn(99L);
-        when(rs.getString("postulante_nombre")).thenReturn("Ana");
+        when(rs.getLong("postulacion_id")).thenReturn(55L);
+        when(rs.getString("estado")).thenReturn("RECIBIDA");
         when(rs.getString("postulante_email")).thenReturn(emailPostulante);
-        when(rs.getString("razon_social")).thenReturn("Empresa");
         when(rs.getString("socio_email")).thenReturn(emailEmpresa);
-        when(rs.getString("oferta_titulo")).thenReturn("Vendedor");
         when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq(7L), eq(42L), eq(12L))).thenAnswer(invocation -> {
             return ((ResultSetExtractor<Object>) invocation.getArgument(1)).extractData(rs);
         });
@@ -239,6 +237,7 @@ class SocioBolsaControllerCoverageTest {
                     () -> controller.notifyApplicant(auth, 12L,
                             new SocioBolsaController.ContactNotificationRequest(true, 42L))).getStatusCode());
         }
-        verifyNoInteractions(mail, notificaciones);
+        verifyNoInteractions(avisos);
+        verify(jdbc, never()).update(anyString(), any(), any());
     }
 }

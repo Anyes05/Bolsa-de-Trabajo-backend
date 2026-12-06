@@ -71,6 +71,29 @@ class BolsaDeEmpleoCajaNegraTest extends ApiCajaNegraBase {
         Respuesta cv = enviar("GET", "/socio/postulaciones/" + recibida.get("id").asLong() + "/cv", null, e.socio().token());
         assertThat(cv.status()).isEqualTo(200);
         assertThat(cv.texto("url")).isEqualTo("https://s3.prueba/cv-firmado.pdf");
+
+        // El administrador ve la misma postulación real; el socio no entra a la vista del administrador.
+        String rutaAdmin = "/admin/ofertas/" + e.ofertaId() + "/postulaciones";
+        Respuesta delAdmin = enviar("GET", rutaAdmin, null, e.admin());
+        assertThat(delAdmin.status()).isEqualTo(200);
+        assertThat(delAdmin.cuerpo()).hasSize(1);
+        assertThat(delAdmin.cuerpo().get(0).get("id").asLong()).isEqualTo(recibida.get("id").asLong());
+        assertThat(enviar("GET", rutaAdmin, null, e.socio().token()).status()).isEqualTo(403);
+
+        // «Contactar» desde la bolsa: la postulación pasa a CONTACTADA y el postulante recibe un solo aviso.
+        int avisosAntes = enviar("GET", "/postulante/notificaciones", null, e.postulante()).cuerpo().size();
+        Map<String, Object> seleccionado = Map.of("ofertaId", e.ofertaId(), "selected", true);
+        Respuesta contacto = enviar("POST", "/socio/bolsa/" + e.perfilId() + "/notificacion", seleccionado, e.socio().token());
+        assertThat(contacto.status()).as("contactar %s", contacto).isEqualTo(200);
+        assertThat(contacto.texto("estado")).isEqualTo("CONTACTADA");
+        assertThat(enviar("GET", "/postulante/ofertas/postulaciones", null, e.postulante()).cuerpo().get(0)
+                .get("estado").asText()).isEqualTo("CONTACTADA");
+        JsonNode avisos = enviar("GET", "/postulante/notificaciones", null, e.postulante()).cuerpo();
+        assertThat(avisos).hasSize(avisosAntes + 1);
+        assertThat(avisos.get(0).get("titulo").asText()).isEqualTo(TITULO_AVISO.get("CONTACTADA"));
+        assertThat(enviar("POST", "/socio/bolsa/" + e.perfilId() + "/notificacion", seleccionado, e.socio().token())
+                .status()).isEqualTo(200);
+        assertThat(enviar("GET", "/postulante/notificaciones", null, e.postulante()).cuerpo()).hasSize(avisosAntes + 1);
     }
 
     @Test

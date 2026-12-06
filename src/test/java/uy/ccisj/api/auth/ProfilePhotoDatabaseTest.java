@@ -14,7 +14,6 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
-import uy.ccisj.api.mail.MailNotificationService;
 import uy.ccisj.api.postulante.AdminPostulanteController;
 import uy.ccisj.api.postulante.PostulanteDatosPersonalesController;
 import uy.ccisj.api.postulante.PostulanteRepository;
@@ -135,7 +134,8 @@ class ProfilePhotoDatabaseTest {
         when(socio.getId()).thenReturn(123L);
         when(socios.findByUsuarioId(123L)).thenReturn(Optional.of(socio));
         var bolsa = new SocioBolsaController(jdbc, users, socios, mock(S3StorageService.class),
-                mock(MailNotificationService.class), mock(uy.ccisj.api.notificacion.NotificacionRepository.class), 15);
+                mock(uy.ccisj.api.oferta.PostulacionAvisos.class),
+                mock(org.springframework.transaction.PlatformTransactionManager.class), 15);
         var card = bolsa.search(new UsernamePasswordAuthenticationToken("socio@example.test", null), null)
                 .stream().filter(profile -> profile.applicantId().equals(applicantId)).findFirst().orElseThrow();
         assertEquals(expected, card.fotoUrl());

@@ -27,7 +27,6 @@ import uy.ccisj.api.catalogo.RubroEmpleoRepository;
 import uy.ccisj.api.domain.DisponibilidadHoraria;
 import uy.ccisj.api.mail.MailNotificationService;
 import uy.ccisj.api.mail.MailTemplate;
-import uy.ccisj.api.notificacion.NotificacionRepository;
 import uy.ccisj.api.postulante.CvRepository;
 import uy.ccisj.api.postulante.PostulanteRepository;
 import uy.ccisj.api.socio.SocioBolsaController;
@@ -84,8 +83,8 @@ class OfertaCompanyVisibilityDatabaseTest {
         applications = new PostulacionService(offerRepo, repos.getRepository(PostulanteRepository.class),
                 repos.getRepository(PostulacionRepository.class), repos.getRepository(CvRepository.class), offers, em);
         mail = mock(MailNotificationService.class);
-        contact = new SocioBolsaController(jdbc, users, socios, mock(S3StorageService.class), mail,
-                repos.getRepository(NotificacionRepository.class), 15);
+        contact = new SocioBolsaController(jdbc, users, socios, mock(S3StorageService.class),
+                new PostulacionAvisos(jdbc, mail, "https://ccisj.example.test"), new JpaTransactionManager(emf), 15);
         tx = new TransactionTemplate(new JpaTransactionManager(emf));
         String key = java.util.UUID.randomUUID().toString().substring(0, 24);
         socioEmail = key + "-socio@example.test";
@@ -151,17 +150,43 @@ class OfertaCompanyVisibilityDatabaseTest {
         var hidden = inTx(() -> offers.create(socioEmail, false, request(false)));
         inTx(() -> applications.apply(applicantEmail, hidden.id(), profileId));
         var auth = new UsernamePasswordAuthenticationToken(socioEmail, "test");
-        inTx(() -> contact.notifyApplicant(auth, profileId,
+        var respuesta = inTx(() -> contact.notifyApplicant(auth, profileId,
                 new SocioBolsaController.ContactNotificationRequest(selected, hidden.id())));
+        EstadoPostulacion esperado = selected ? EstadoPostulacion.CONTACTADA : EstadoPostulacion.DESCARTADA;
+        assertEquals(esperado, respuesta.estado());
+        assertEquals(esperado.name(), jdbc.queryForObject(
+                "SELECT estado FROM postulaciones WHERE oferta_id = ?", String.class, hidden.id()));
         String body = jdbc.queryForObject("SELECT cuerpo FROM notificaciones WHERE usuario_id = ? ORDER BY id DESC LIMIT 1",
                 String.class, applicantUserId);
         assertTrue(body.contains(COMPANY));
         assertFalse(body.contains("Empresa reservada"));
         var content = ArgumentCaptor.forClass(MailTemplate.Content.class);
-        verify(mail).send(eq(applicantEmail), anyString(), content.capture(), eq(socioEmail));
+        // Solo «Seleccionado» (contactada) invita a responder: el Reply-To va a la empresa.
+        verify(mail).send(eq(applicantEmail), anyString(), content.capture(), selected ? eq(socioEmail) : isNull());
         assertTrue(content.getValue().plain().contains(COMPANY));
         assertTrue(content.getValue().html().contains(COMPANY));
         assertEquals("Empresa reservada", forApplicant(hidden.id()).socioNombre());
+        // Repetir el mismo resultado no cambia nada ni vuelve a avisar.
+        long avisos = jdbc.queryForObject("SELECT count(*) FROM notificaciones WHERE usuario_id = ?", Long.class, applicantUserId);
+        var repetida = inTx(() -> contact.notifyApplicant(auth, profileId,
+                new SocioBolsaController.ContactNotificationRequest(selected, hidden.id())));
+        assertEquals(esperado, repetida.estado());
+        assertEquals(avisos, jdbc.queryForObject("SELECT count(*) FROM notificaciones WHERE usuario_id = ?", Long.class, applicantUserId));
+        verify(mail, times(1)).send(anyString(), anyString(), any(MailTemplate.Content.class), any());
+    }
+
+    @Test
+    void theAdminSeesTheApplicationsOfAnyOfferAndASocioOnlyThoseOfItsOwnOffers() {
+        var offer = inTx(() -> offers.create(socioEmail, false, request(true)));
+        inTx(() -> applications.apply(applicantEmail, offer.id(), profileId));
+
+        var delAdmin = SocioPostulacionController.postulacionesDeOferta(jdbc, offer.id(), null);
+        assertEquals(1, delAdmin.size());
+        assertEquals("Postulante de prueba", delAdmin.get(0).fullName());
+        assertEquals("RECIBIDA", delAdmin.get(0).status());
+        assertEquals(profileId, delAdmin.get(0).profileId());
+        assertEquals(1, SocioPostulacionController.postulacionesDeOferta(jdbc, offer.id(), socioId).size());
+        assertTrue(SocioPostulacionController.postulacionesDeOferta(jdbc, offer.id(), socioId + 1000).isEmpty());
     }
 
     @Test
