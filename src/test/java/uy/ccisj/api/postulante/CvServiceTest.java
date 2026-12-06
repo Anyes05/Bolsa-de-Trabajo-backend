@@ -167,7 +167,7 @@ class CvServiceTest {
 
         when(postulantes.findByUsuarioId(any())).thenReturn(Optional.empty());
         when(postulantes.findByUsuarioEmailIgnoreCase("persona@example.com")).thenReturn(Optional.empty());
-        when(jdbc.query(anyString(), any(org.springframework.jdbc.core.ResultSetExtractor.class), any()))
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.ResultSetExtractor<Object>>any(), any()))
                 .thenReturn(null);
         assertStatus(HttpStatus.FORBIDDEN, () -> service.listMyCvs("persona@example.com"));
     }

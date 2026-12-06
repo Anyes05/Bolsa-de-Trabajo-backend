@@ -66,6 +66,7 @@ class OfertaEmpleoControllerTest {
         when(activeUser.isActivo()).thenReturn(true);
         when(inactiveUser.isActivo()).thenReturn(false);
         when(active.getUsuario()).thenReturn(activeUser);
+        when(active.isAccesoHabilitado()).thenReturn(true);
         when(inactive.getUsuario()).thenReturn(inactiveUser);
         when(active.getId()).thenReturn(1L);
         when(active.getRazonSocial()).thenReturn("Empresa activa");

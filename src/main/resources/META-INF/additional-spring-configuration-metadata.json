@@ -1,0 +1,77 @@
+{
+  "properties": [
+    {
+      "name": "app.web-url",
+      "type": "java.lang.String",
+      "description": "URL pública del frontend; se usa en los enlaces de los correos.",
+      "defaultValue": "https://ccisj.cloud-ip.cc"
+    },
+    {
+      "name": "app.google.client-id",
+      "type": "java.lang.String",
+      "description": "Client ID web de Google para el acceso y el registro con Google."
+    },
+    {
+      "name": "app.jwt.secret",
+      "type": "java.lang.String",
+      "description": "Clave en base64 con la que se firman los JWT de sesión."
+    },
+    {
+      "name": "app.jwt.expiration-minutes",
+      "type": "java.lang.Long",
+      "description": "Duración de la sesión, en minutos."
+    },
+    {
+      "name": "app.cors.allowed-origin",
+      "type": "java.lang.String",
+      "description": "Origen del frontend permitido por CORS."
+    },
+    {
+      "name": "app.mail.from",
+      "type": "java.lang.String",
+      "description": "Remitente de los correos de la plataforma."
+    },
+    {
+      "name": "app.mail.admin-recipient",
+      "type": "java.lang.String",
+      "description": "Casilla del administrador que recibe los avisos internos."
+    },
+    {
+      "name": "app.bootstrap.admin-email",
+      "type": "java.lang.String",
+      "description": "Correo del administrador inicial, que se crea al arrancar si no existe."
+    },
+    {
+      "name": "app.bootstrap.admin-password",
+      "type": "java.lang.String",
+      "description": "Clave del administrador inicial."
+    },
+    {
+      "name": "app.storage.bucket",
+      "type": "java.lang.String",
+      "description": "Bucket de S3 donde se guardan los CV."
+    },
+    {
+      "name": "app.storage.region",
+      "type": "java.lang.String",
+      "description": "Región de AWS del bucket."
+    },
+    {
+      "name": "app.storage.max-file-size-mb",
+      "type": "java.lang.Integer",
+      "description": "Tamaño máximo de un CV subido, en MB.",
+      "defaultValue": 10
+    },
+    {
+      "name": "app.storage.allowed-mime",
+      "type": "java.lang.String",
+      "description": "Tipos MIME permitidos para los CV, separados por coma."
+    },
+    {
+      "name": "app.storage.presigned-minutes",
+      "type": "java.lang.Integer",
+      "description": "Minutos de validez de los enlaces firmados para descargar un CV.",
+      "defaultValue": 15
+    }
+  ]
+}

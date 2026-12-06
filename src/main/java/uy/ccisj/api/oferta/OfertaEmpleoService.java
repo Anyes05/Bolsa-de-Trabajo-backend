@@ -166,9 +166,11 @@ public class OfertaEmpleoService {
 
     private Socio findActiveSocio(Long id) {
         if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seleccioná el socio de la oferta");
+        // El socio tiene que poder entrar a gestionar las postulaciones: activo y con acceso habilitado.
         return socioRepository.findById(id)
-                .filter(socio -> socio.getUsuario().isActivo())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "El socio seleccionado no está activo"));
+                .filter(socio -> socio.getUsuario().isActivo() && socio.isAccesoHabilitado())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "El socio seleccionado no está activo o todavía no tiene acceso habilitado"));
     }
 
     private OfertaResponse response(OfertaEmpleo offer) {

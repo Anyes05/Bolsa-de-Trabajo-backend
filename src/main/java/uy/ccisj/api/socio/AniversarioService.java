@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import uy.ccisj.api.mail.MailNotificationService;
 import uy.ccisj.api.notificacion.Notificacion;
 import uy.ccisj.api.notificacion.NotificacionRepository;
+import uy.ccisj.api.socio.importacion.CamposFicticios;
 import uy.ccisj.api.user.User;
 
 @Service
@@ -53,7 +54,11 @@ public class AniversarioService {
 
         for (Socio socio : candidatos) {
             User usuario = socio.getUsuario();
-            if (usuario == null || !usuario.isActivo()) {
+            // Igual que los comunicados: nunca a cuentas sin acceso habilitado (los importados con datos
+            // provisionales tienen un correo inventado y el aniversario pendiente 01/01; la consulta ya filtra),
+            // ni con el aniversario todavía provisional aunque ya tengan acceso.
+            if (usuario == null || !usuario.isActivo() || !socio.isAccesoHabilitado()
+                    || CamposFicticios.tiene(socio.getCamposFicticios(), CamposFicticios.FECHA_ANIVERSARIO)) {
                 omitidos++;
                 continue;
             }

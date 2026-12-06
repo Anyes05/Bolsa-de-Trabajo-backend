@@ -81,6 +81,13 @@ class OfertaEmpleoServiceCoverageTest {
                 "no está activo");
         assertBadRequest(() -> service.create("admin@x.test", true, request(11L, 20L, "Título", "Desc", 1, null)),
                 "no está activo");
+
+        // Importado sin acceso: no podría entrar a gestionar las postulaciones de la oferta.
+        Socio sinAcceso = socio(12L, true);
+        when(sinAcceso.isAccesoHabilitado()).thenReturn(false);
+        when(socios.findById(12L)).thenReturn(Optional.of(sinAcceso));
+        assertBadRequest(() -> service.create("admin@x.test", true, request(12L, 20L, "Título", "Desc", 1, null)),
+                "todavía no tiene acceso habilitado");
     }
 
     @Test
@@ -206,6 +213,7 @@ class OfertaEmpleoServiceCoverageTest {
         when(socio.getId()).thenReturn(id);
         when(socio.getRazonSocial()).thenReturn("Empresa " + id);
         when(socio.getUsuario()).thenReturn(usuario);
+        when(socio.isAccesoHabilitado()).thenReturn(true);
         return socio;
     }
 

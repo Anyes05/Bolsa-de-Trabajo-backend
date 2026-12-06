@@ -127,23 +127,20 @@ public class SocioService {
         return toResponse(requireSocio(principalEmail));
     }
 
+    /**
+     * El socio edita sus datos. Lo que corrige deja de figurar como dato provisional de la carga masiva,
+     * igual que cuando lo edita el administrador (antes el admin lo seguía viendo en amarillo).
+     */
     @Transactional
     public SocioResponseDTO updateMiPerfil(String principalEmail, SocioPerfilUpdateDTO dto) {
         Socio socio = requireSocio(principalEmail);
+        java.util.Set<String> ficticios = CamposFicticios.parse(socio.getCamposFicticios());
         socio.setRazonSocial(dto.razonSocial().trim());
-        socio.setTelefono(trimToNull(dto.telefono()));
-        socio.setEmailContacto(normalizeEmail(dto.emailContacto()));
-        assignRubro(socio, dto.rubroId());
-        socio.setFechaAniversario(dto.fechaAniversario());
-        Direccion direccion = socio.getDireccion();
-        if (direccion == null) {
-            direccion = new Direccion(dto.calle().trim(), trimToNull(dto.numero()), validateLocalidad(dto.localidad()));
-        } else {
-            direccion.setCalle(dto.calle().trim());
-            direccion.setNumero(trimToNull(dto.numero()));
-            direccion.setLocalidad(validateLocalidad(dto.localidad()));
-        }
-        socio.setDireccion(direccionRepository.save(direccion));
+        aplicarContacto(socio, ficticios, dto.telefono(), dto.emailContacto());
+        aplicarRubro(socio, ficticios, dto.rubroId());
+        aplicarAniversario(socio, ficticios, dto.fechaAniversario());
+        aplicarDireccion(socio, ficticios, dto.calle(), dto.numero(), dto.localidad());
+        socio.setCamposFicticios(CamposFicticios.serialize(ficticios));
         return toResponse(socioRepository.save(socio));
     }
 
@@ -165,22 +162,32 @@ public class SocioService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Socio no encontrado"));
     }
 
+    /**
+     * Fila del directorio. Los datos provisionales de la carga masiva (teléfono 00000000, correo
+     * import.N@incompleto.ccisj.local, fecha de alta = día de la importación) no se muestran como reales.
+     */
     private DirectorioSocioDTO toDirectorio(Socio socio) {
         User user = socio.getUsuario();
         RubroEmpleo rubro = socio.getRubro();
-        String email = trimToNull(socio.getEmailContacto());
-        if (email == null && user != null) {
+        java.util.Set<String> ficticios = CamposFicticios.parse(socio.getCamposFicticios());
+        String email = ficticios.contains(CamposFicticios.EMAIL_CONTACTO) ? null : trimToNull(socio.getEmailContacto());
+        if (email == null && user != null && !ficticios.contains(CamposFicticios.EMAIL_USUARIO)
+                && !esCorreoProvisional(user.getEmail())) {
             email = user.getEmail();
         }
         return new DirectorioSocioDTO(
                 socio.getId(),
                 socio.getRazonSocial(),
                 rubro != null ? rubro.getNombreRubro() : "Sin rubro",
-                socio.getTelefono(),
+                ficticios.contains(CamposFicticios.TELEFONO) ? null : socio.getTelefono(),
                 email,
                 resolveEstadoMorosidad(socio, user),
-                socio.getFechaAlta(),
+                ficticios.contains(CamposFicticios.FECHA_ALTA) ? null : socio.getFechaAlta(),
                 socio.isEsDirectivo());
+    }
+
+    private static boolean esCorreoProvisional(String email) {
+        return email == null || email.endsWith("@incompleto.ccisj.local");
     }
 
     @Transactional
@@ -269,16 +276,8 @@ public class SocioService {
         clearIfChanged(ficticios, CamposFicticios.RUT, socio.getRut(), rut);
         socio.setRazonSocial(dto.razonSocial().trim());
         socio.setRut(rut);
-        clearIfChanged(ficticios, CamposFicticios.TELEFONO, socio.getTelefono(), trimToNull(dto.telefono()));
-        socio.setTelefono(trimToNull(dto.telefono()));
-        String emailContacto = normalizeEmail(dto.emailContacto());
-        clearIfChanged(ficticios, CamposFicticios.EMAIL_CONTACTO, socio.getEmailContacto(), emailContacto);
-        socio.setEmailContacto(emailContacto);
-        Long previousRubroId = socio.getRubro() == null ? null : socio.getRubro().getId();
-        assignRubro(socio, dto.rubroId());
-        if (previousRubroId != null && !previousRubroId.equals(dto.rubroId())) {
-            ficticios.remove(CamposFicticios.RUBRO);
-        }
+        aplicarContacto(socio, ficticios, dto.telefono(), dto.emailContacto());
+        aplicarRubro(socio, ficticios, dto.rubroId());
         socio.setEsDirectivo(dto.esDirectivo());
         if (dto.fechaAlta() != null) {
             if (socio.getFechaAlta() == null || !socio.getFechaAlta().equals(dto.fechaAlta())) {
@@ -286,26 +285,8 @@ public class SocioService {
             }
             socio.setFechaAlta(dto.fechaAlta());
         }
-        if (dto.fechaAniversario() != null && (socio.getFechaAniversario() == null
-                || !socio.getFechaAniversario().equals(dto.fechaAniversario()))) {
-            ficticios.remove(CamposFicticios.FECHA_ANIVERSARIO);
-        }
-        socio.setFechaAniversario(dto.fechaAniversario());
-        Direccion direccion = socio.getDireccion();
-        String nuevaCalle = dto.calle().trim();
-        String nuevoNumero = trimToNull(dto.numero());
-        String nuevaLocalidad = validateLocalidad(dto.localidad());
-        if (direccion == null) {
-            direccion = new Direccion(nuevaCalle, nuevoNumero, nuevaLocalidad);
-        } else {
-            clearIfChanged(ficticios, CamposFicticios.CALLE, direccion.getCalle(), nuevaCalle);
-            clearIfChanged(ficticios, CamposFicticios.NUMERO, direccion.getNumero(), nuevoNumero);
-            clearIfChanged(ficticios, CamposFicticios.LOCALIDAD, direccion.getLocalidad(), nuevaLocalidad);
-            direccion.setCalle(nuevaCalle);
-            direccion.setNumero(nuevoNumero);
-            direccion.setLocalidad(nuevaLocalidad);
-        }
-        socio.setDireccion(direccionRepository.save(direccion));
+        aplicarAniversario(socio, ficticios, dto.fechaAniversario());
+        aplicarDireccion(socio, ficticios, dto.calle(), dto.numero(), dto.localidad());
         if (user != null && ficticios.contains(CamposFicticios.BPS) && dto.bps() != null && !dto.bps().isBlank()) {
             String bps = normalizeDigits(dto.bps());
             if (!bps.equals(user.getBps())) {
@@ -692,6 +673,50 @@ public class SocioService {
             return null;
         }
         return value.trim();
+    }
+
+    // Campos que editan tanto el admin como el propio socio: si cambian, dejan de ser datos provisionales.
+
+    private void aplicarContacto(Socio socio, java.util.Set<String> ficticios, String telefono, String emailContacto) {
+        String nuevoTelefono = trimToNull(telefono);
+        clearIfChanged(ficticios, CamposFicticios.TELEFONO, socio.getTelefono(), nuevoTelefono);
+        socio.setTelefono(nuevoTelefono);
+        String nuevoEmail = normalizeEmail(emailContacto);
+        clearIfChanged(ficticios, CamposFicticios.EMAIL_CONTACTO, socio.getEmailContacto(), nuevoEmail);
+        socio.setEmailContacto(nuevoEmail);
+    }
+
+    private void aplicarRubro(Socio socio, java.util.Set<String> ficticios, Long rubroId) {
+        Long anterior = socio.getRubro() == null ? null : socio.getRubro().getId();
+        assignRubro(socio, rubroId);
+        if (anterior != null && !anterior.equals(rubroId)) {
+            ficticios.remove(CamposFicticios.RUBRO);
+        }
+    }
+
+    private static void aplicarAniversario(Socio socio, java.util.Set<String> ficticios, LocalDate fecha) {
+        if (fecha != null && (socio.getFechaAniversario() == null || !socio.getFechaAniversario().equals(fecha))) {
+            ficticios.remove(CamposFicticios.FECHA_ANIVERSARIO);
+        }
+        socio.setFechaAniversario(fecha);
+    }
+
+    private void aplicarDireccion(Socio socio, java.util.Set<String> ficticios, String calle, String numero, String localidad) {
+        String nuevaCalle = calle.trim();
+        String nuevoNumero = trimToNull(numero);
+        String nuevaLocalidad = validateLocalidad(localidad);
+        Direccion direccion = socio.getDireccion();
+        if (direccion == null) {
+            direccion = new Direccion(nuevaCalle, nuevoNumero, nuevaLocalidad);
+        } else {
+            clearIfChanged(ficticios, CamposFicticios.CALLE, direccion.getCalle(), nuevaCalle);
+            clearIfChanged(ficticios, CamposFicticios.NUMERO, direccion.getNumero(), nuevoNumero);
+            clearIfChanged(ficticios, CamposFicticios.LOCALIDAD, direccion.getLocalidad(), nuevaLocalidad);
+            direccion.setCalle(nuevaCalle);
+            direccion.setNumero(nuevoNumero);
+            direccion.setLocalidad(nuevaLocalidad);
+        }
+        socio.setDireccion(direccionRepository.save(direccion));
     }
 
     private static void clearIfChanged(java.util.Set<String> ficticios, String campo, String anterior, String nuevo) {

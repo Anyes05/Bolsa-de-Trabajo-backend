@@ -134,7 +134,7 @@ class SocioBolsaControllerCoverageTest {
         assertEquals("PDF oficial", perfil.cvMeta());
         assertEquals(sinFiltro, enBlanco);
         verify(jdbc, times(2)).query(argThat(sql -> sql.contains("pl.visible = TRUE AND p.visible = TRUE")),
-                any(RowMapper.class), eq(7L), isNull(), isNull());
+                org.mockito.ArgumentMatchers.<RowMapper<Object>>any(), eq(7L), isNull(), isNull());
     }
 
     @Test

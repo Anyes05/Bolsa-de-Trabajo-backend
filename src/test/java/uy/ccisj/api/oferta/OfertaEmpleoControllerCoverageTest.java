@@ -92,7 +92,9 @@ class OfertaEmpleoControllerCoverageTest {
         Socio sinUsuario = mock(Socio.class);
         Socio inactivo = socio(2L, "Inactiva", false);
         Socio activo = socio(3L, "Activa", true);
-        when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(sinUsuario, inactivo, activo));
+        Socio sinAcceso = socio(4L, "Importada sin acceso", true);
+        when(sinAcceso.isAccesoHabilitado()).thenReturn(false);
+        when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(sinUsuario, inactivo, activo, sinAcceso));
 
         assertThat(controller.activeSocios(auth("admin@x.test", "ROLE_ADMIN")))
                 .containsExactly(new OfertaEmpleoController.SocioOption(3L, "Activa"));
@@ -105,6 +107,7 @@ class OfertaEmpleoControllerCoverageTest {
         when(socio.getId()).thenReturn(id);
         when(socio.getRazonSocial()).thenReturn(nombre);
         when(socio.getUsuario()).thenReturn(usuario);
+        when(socio.isAccesoHabilitado()).thenReturn(true);
         return socio;
     }
 

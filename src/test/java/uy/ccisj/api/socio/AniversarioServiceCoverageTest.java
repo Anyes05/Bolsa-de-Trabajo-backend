@@ -28,6 +28,7 @@ class AniversarioServiceCoverageTest {
         when(socio.getRazonSocial()).thenReturn(razonSocial);
         when(socio.getEmailContacto()).thenReturn(emailContacto);
         when(socio.getUsuario()).thenReturn(usuario);
+        when(socio.isAccesoHabilitado()).thenReturn(true);
         return socio;
     }
 

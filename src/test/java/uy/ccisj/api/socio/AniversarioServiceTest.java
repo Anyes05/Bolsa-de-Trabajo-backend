@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -29,6 +30,36 @@ class AniversarioServiceTest {
         assertEquals(List.of(28, 29), AniversarioService.anniversaryDaysFor(LocalDate.of(2026, 2, 28)));
         assertEquals(List.of(28), AniversarioService.anniversaryDaysFor(LocalDate.of(2028, 2, 28)));
         assertEquals(List.of(1), AniversarioService.anniversaryDaysFor(LocalDate.of(2026, 3, 1)));
+    }
+
+    @Test
+    void nuncaSaludaASociosSinAccesoHabilitado() {
+        // Importado con datos provisionales: correo inventado y aniversario pendiente (01/01).
+        LocalDate date = LocalDate.of(2027, 1, 1);
+        Socio importado = socio(3L, true, "Importado", "import.1@incompleto.ccisj.local", false);
+        when(importado.isAccesoHabilitado()).thenReturn(false);
+        when(socios.findActivosWithAnniversaryOn(1, List.of(1))).thenReturn(List.of(importado));
+
+        AniversarioService.AniversarioRunResult result = service.procesarAniversariosDelDia(date);
+
+        assertEquals(1, result.omitidos());
+        assertEquals(0, result.campana());
+        verify(notificaciones, never()).save(any());
+        verify(mail, never()).send(anyString(), anyString(), any(MailTemplate.Content.class));
+    }
+
+    @Test
+    void noSaludaSiElAniversarioSigueSiendoElProvisionalDeLaImportacion() {
+        LocalDate date = LocalDate.of(2027, 1, 1);
+        Socio habilitado = socio(4L, true, "Con aniversario pendiente", "real@example.com", false);
+        when(habilitado.getCamposFicticios()).thenReturn("telefono,fechaAniversario");
+        when(socios.findActivosWithAnniversaryOn(1, List.of(1))).thenReturn(List.of(habilitado));
+
+        AniversarioService.AniversarioRunResult result = service.procesarAniversariosDelDia(date);
+
+        assertEquals(1, result.omitidos());
+        verify(notificaciones, never()).save(any());
+        verify(mail, never()).send(anyString(), anyString(), any(MailTemplate.Content.class));
     }
 
     @Test
@@ -92,7 +123,7 @@ class AniversarioServiceTest {
         Socio socio = socio(7L, true, "Empresa", "mail@example.com", false);
         when(socios.findActivosWithAnniversaryOn(anyInt(), any())).thenReturn(List.of(socio));
         when(mail.isConfigured()).thenReturn(true);
-        org.mockito.Mockito.doThrow(new IllegalStateException("smtp"))
+        doThrow(new IllegalStateException("smtp"))
                 .when(mail).send(anyString(), anyString(), any(MailTemplate.Content.class));
 
         AniversarioService.AniversarioRunResult result = service.procesarAniversariosDelDia(date);
@@ -117,6 +148,7 @@ class AniversarioServiceTest {
         when(socio.getUsuario()).thenReturn(user);
         when(socio.getRazonSocial()).thenReturn(businessName);
         when(socio.isSilenciarCorreos()).thenReturn(muteEmails);
+        when(socio.isAccesoHabilitado()).thenReturn(true);
         return socio;
     }
 }

@@ -217,6 +217,7 @@ class OfertaEmpleoServiceTest {
         when(socio.getId()).thenReturn(id);
         when(socio.getRazonSocial()).thenReturn(name);
         when(socio.getUsuario()).thenReturn(user);
+        when(socio.isAccesoHabilitado()).thenReturn(true);
         return socio;
     }
 

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -186,36 +187,37 @@ class PadronExcelParserCoverageTest {
 
     @Test
     void rellenoNoRojoYColoresDeTemaNoMarcanInactivo() throws Exception {
-        XSSFWorkbook workbook = new XSSFWorkbook();
-        XSSFSheet sheet = workbook.createSheet();
-        XSSFRow row = sheet.createRow(0);
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            XSSFSheet sheet = workbook.createSheet();
+            XSSFRow row = sheet.createRow(0);
 
-        XSSFCellStyle amarillo = workbook.createCellStyle();
-        amarillo.setFillForegroundColor(IndexedColors.YELLOW.getIndex());
-        amarillo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        row.createCell(0).setCellValue("amarillo");
-        row.getCell(0).setCellStyle(amarillo);
+            XSSFCellStyle amarillo = workbook.createCellStyle();
+            amarillo.setFillForegroundColor(IndexedColors.YELLOW.getIndex());
+            amarillo.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            row.createCell(0).setCellValue("amarillo");
+            row.getCell(0).setCellStyle(amarillo);
 
-        // Color de tema sin RGB explícito: no se puede determinar, no es rojo.
-        XSSFColor tema = new XSSFColor(new DefaultIndexedColorMap());
-        tema.setTheme(5);
-        XSSFCellStyle conTema = workbook.createCellStyle();
-        conTema.setFillForegroundColor(tema);
-        conTema.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        row.createCell(1).setCellValue("tema");
-        row.getCell(1).setCellStyle(conTema);
+            // Color de tema sin RGB explícito: no se puede determinar, no es rojo.
+            XSSFColor tema = new XSSFColor(new DefaultIndexedColorMap());
+            tema.setTheme(5);
+            XSSFCellStyle conTema = workbook.createCellStyle();
+            conTema.setFillForegroundColor(tema);
+            conTema.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            row.createCell(1).setCellValue("tema");
+            row.getCell(1).setCellStyle(conTema);
 
-        // Fuente con color de tema.
-        XSSFFont fuenteTema = workbook.createFont();
-        XSSFColor temaFuente = new XSSFColor(new DefaultIndexedColorMap());
-        temaFuente.setTheme(1);
-        fuenteTema.setColor(temaFuente);
-        XSSFCellStyle estiloFuente = workbook.createCellStyle();
-        estiloFuente.setFont(fuenteTema);
-        row.createCell(2).setCellValue("fuente");
-        row.getCell(2).setCellStyle(estiloFuente);
+            // Fuente con color de tema.
+            XSSFFont fuenteTema = workbook.createFont();
+            XSSFColor temaFuente = new XSSFColor(new DefaultIndexedColorMap());
+            temaFuente.setTheme(1);
+            fuenteTema.setColor(temaFuente);
+            XSSFCellStyle estiloFuente = workbook.createCellStyle();
+            estiloFuente.setFont(fuenteTema);
+            row.createCell(2).setCellValue("fuente");
+            row.getCell(2).setCellStyle(estiloFuente);
 
-        assertFalse(PadronExcelParser.isInactiveRow(row));
+            assertFalse(PadronExcelParser.isInactiveRow(row));
+        }
     }
 
     @Test
@@ -351,38 +353,39 @@ class PadronExcelParserCoverageTest {
 
     @Test
     void usaIndiceDeColorCuandoLaPaletaXlsFueRedefinida() throws Exception {
-        HSSFWorkbook workbook = new HSSFWorkbook();
-        // La paleta personalizada pinta de azul los índices "rojos": el RGB no es rojo pero el índice sí.
-        workbook.getCustomPalette().setColorAtIndex(IndexedColors.RED.getIndex(), (byte) 0, (byte) 0, (byte) 255);
-        workbook.getCustomPalette().setColorAtIndex(IndexedColors.DARK_RED.getIndex(), (byte) 0, (byte) 0, (byte) 200);
-        HSSFSheet sheet = workbook.createSheet();
+        try (HSSFWorkbook workbook = new HSSFWorkbook()) {
+            // La paleta personalizada pinta de azul los índices "rojos": el RGB no es rojo pero el índice sí.
+            workbook.getCustomPalette().setColorAtIndex(IndexedColors.RED.getIndex(), (byte) 0, (byte) 0, (byte) 255);
+            workbook.getCustomPalette().setColorAtIndex(IndexedColors.DARK_RED.getIndex(), (byte) 0, (byte) 0, (byte) 200);
+            HSSFSheet sheet = workbook.createSheet();
 
-        HSSFFont fuente = workbook.createFont();
-        fuente.setColor(IndexedColors.RED.getIndex());
-        HSSFCellStyle estiloFuente = workbook.createCellStyle();
-        estiloFuente.setFont(fuente);
-        HSSFRow porFuente = sheet.createRow(0);
-        porFuente.createCell(0).setCellValue("fuente");
-        porFuente.getCell(0).setCellStyle(estiloFuente);
+            HSSFFont fuente = workbook.createFont();
+            fuente.setColor(IndexedColors.RED.getIndex());
+            HSSFCellStyle estiloFuente = workbook.createCellStyle();
+            estiloFuente.setFont(fuente);
+            HSSFRow porFuente = sheet.createRow(0);
+            porFuente.createCell(0).setCellValue("fuente");
+            porFuente.getCell(0).setCellStyle(estiloFuente);
 
-        HSSFCellStyle relleno = workbook.createCellStyle();
-        relleno.setFillForegroundColor(IndexedColors.DARK_RED.getIndex());
-        relleno.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        HSSFRow porRelleno = sheet.createRow(1);
-        porRelleno.createCell(0).setCellValue("relleno");
-        porRelleno.getCell(0).setCellStyle(relleno);
+            HSSFCellStyle relleno = workbook.createCellStyle();
+            relleno.setFillForegroundColor(IndexedColors.DARK_RED.getIndex());
+            relleno.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            HSSFRow porRelleno = sheet.createRow(1);
+            porRelleno.createCell(0).setCellValue("relleno");
+            porRelleno.getCell(0).setCellStyle(relleno);
 
-        HSSFFont azul = workbook.createFont();
-        azul.setColor(IndexedColors.BLUE.getIndex());
-        HSSFCellStyle estiloAzul = workbook.createCellStyle();
-        estiloAzul.setFont(azul);
-        HSSFRow sinRojo = sheet.createRow(2);
-        sinRojo.createCell(0).setCellValue("azul");
-        sinRojo.getCell(0).setCellStyle(estiloAzul);
+            HSSFFont azul = workbook.createFont();
+            azul.setColor(IndexedColors.BLUE.getIndex());
+            HSSFCellStyle estiloAzul = workbook.createCellStyle();
+            estiloAzul.setFont(azul);
+            HSSFRow sinRojo = sheet.createRow(2);
+            sinRojo.createCell(0).setCellValue("azul");
+            sinRojo.getCell(0).setCellStyle(estiloAzul);
 
-        assertTrue(PadronExcelParser.isInactiveRow(porFuente));
-        assertTrue(PadronExcelParser.isInactiveRow(porRelleno));
-        assertFalse(PadronExcelParser.isInactiveRow(sinRojo));
+            assertTrue(PadronExcelParser.isInactiveRow(porFuente));
+            assertTrue(PadronExcelParser.isInactiveRow(porRelleno));
+            assertFalse(PadronExcelParser.isInactiveRow(sinRojo));
+        }
     }
 
     // ---------- utilidades ----------
@@ -412,15 +415,16 @@ class PadronExcelParserCoverageTest {
         return color;
     }
 
-    private static boolean filaConRelleno(XSSFColor color) {
-        XSSFWorkbook workbook = new XSSFWorkbook();
-        XSSFCellStyle style = workbook.createCellStyle();
-        style.setFillForegroundColor(color);
-        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-        XSSFRow row = workbook.createSheet().createRow(0);
-        row.createCell(0).setCellValue("x");
-        row.getCell(0).setCellStyle(style);
-        return PadronExcelParser.isInactiveRow(row);
+    private static boolean filaConRelleno(XSSFColor color) throws IOException {
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            XSSFCellStyle style = workbook.createCellStyle();
+            style.setFillForegroundColor(color);
+            style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            XSSFRow row = workbook.createSheet().createRow(0);
+            row.createCell(0).setCellValue("x");
+            row.getCell(0).setCellStyle(style);
+            return PadronExcelParser.isInactiveRow(row);
+        }
     }
 
     private static ByteArrayInputStream entrada(Workbook workbook) throws Exception {

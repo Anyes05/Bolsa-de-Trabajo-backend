@@ -27,7 +27,6 @@ import uy.ccisj.api.domain.DestinatarioComunicado;
 import uy.ccisj.api.domain.EstadoMorosidad;
 import uy.ccisj.api.mail.MailNotificationService;
 import uy.ccisj.api.mail.MailTemplate;
-import uy.ccisj.api.notificacion.Notificacion;
 import uy.ccisj.api.notificacion.NotificacionRepository;
 import uy.ccisj.api.socio.Socio;
 import uy.ccisj.api.socio.SocioRepository;

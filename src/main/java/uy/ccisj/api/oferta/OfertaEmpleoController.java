@@ -68,8 +68,9 @@ public class OfertaEmpleoController {
     @GetMapping("/socios-activos")
     public List<SocioOption> activeSocios(Authentication authentication) {
         if (!isAdmin(authentication)) throw forbidden();
+        // Solo socios que pueden entrar a gestionar las postulaciones (los importados sin acceso, no).
         return socioRepository.findAllByOrderByRazonSocialAsc().stream()
-                .filter(socio -> socio.getUsuario() != null && socio.getUsuario().isActivo())
+                .filter(socio -> socio.getUsuario() != null && socio.getUsuario().isActivo() && socio.isAccesoHabilitado())
                 .map(socio -> new SocioOption(socio.getId(), socio.getRazonSocial()))
                 .toList();
     }

@@ -70,6 +70,7 @@ public interface SocioRepository extends JpaRepository<Socio, Long> {
             join s.usuario u
             where u.activo = true
               and s.estadoMorosidad <> uy.ccisj.api.domain.EstadoMorosidad.INACTIVO
+              and s.accesoHabilitado = true
               and s.fechaAniversario is not null
               and month(s.fechaAniversario) = :month
               and day(s.fechaAniversario) in :days

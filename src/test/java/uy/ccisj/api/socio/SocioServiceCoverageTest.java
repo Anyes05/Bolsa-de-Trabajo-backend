@@ -241,6 +241,45 @@ class SocioServiceCoverageTest {
     }
 
     @Test
+    void directorioNoMuestraLosDatosProvisionalesDeLaImportacion() {
+        socioLogueado("directivo@empresa.test").setEsDirectivo(true);
+
+        // Importado sin datos: teléfono 00000000, correos import.N@incompleto y alta = día de la carga.
+        Socio sinDatos = new Socio(user(30L, "import.1@incompleto.ccisj.local", Role.SOCIO), "A importado sin datos");
+        sinDatos.setTelefono("00000000");
+        sinDatos.setEmailContacto("import.1@incompleto.ccisj.local");
+        sinDatos.setFechaAlta(LocalDate.of(2026, 11, 20));
+        sinDatos.setCamposFicticios(String.join(",", CamposFicticios.TELEFONO, CamposFicticios.EMAIL_CONTACTO,
+                CamposFicticios.EMAIL_USUARIO, CamposFicticios.FECHA_ALTA));
+        // El admin ya cargó el correo de la cuenta, pero el de contacto sigue provisional.
+        Socio cuentaReal = new Socio(user(31L, "real@empresa.test", Role.SOCIO), "B con cuenta real");
+        cuentaReal.setEmailContacto("import.2@incompleto.ccisj.local");
+        cuentaReal.setTelefono("43420000");
+        cuentaReal.setFechaAlta(LocalDate.of(2015, 3, 1));
+        cuentaReal.setCamposFicticios(CamposFicticios.EMAIL_CONTACTO);
+        // Sin marcas, pero con el correo provisional en la cuenta o sin correo: tampoco se muestra.
+        Socio correoProvisional = new Socio(user(32L, "import.3@incompleto.ccisj.local", Role.SOCIO), "C correo provisional");
+        Socio sinCorreo = new Socio(user(33L, null, Role.SOCIO), "D sin correo");
+        when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(sinDatos, cuentaReal, correoProvisional, sinCorreo));
+
+        var directorio = service.listDirectorio("directivo@empresa.test");
+        assertNull(directorio.get(0).telefono());
+        assertNull(directorio.get(0).email());
+        assertNull(directorio.get(0).fechaAlta());
+        assertEquals("real@empresa.test", directorio.get(1).email());
+        assertEquals("43420000", directorio.get(1).telefono());
+        assertEquals(LocalDate.of(2015, 3, 1), directorio.get(1).fechaAlta());
+        assertNull(directorio.get(2).email());
+        assertNull(directorio.get(3).email());
+
+        // La búsqueda tampoco encuentra a nadie por los datos provisionales.
+        assertEquals(0, service.pageDirectorio("directivo@empresa.test",
+                uy.ccisj.api.common.ListQuery.of("incompleto", 0, 20), null).totalElements());
+        assertEquals(0, service.pageDirectorio("directivo@empresa.test",
+                uy.ccisj.api.common.ListQuery.of("00000000", 0, 20), null).totalElements());
+    }
+
+    @Test
     void directorioPaginadoTambienExigeDirectivo() {
         socioLogueado("estandar@empresa.test");
         assertEquals(HttpStatus.FORBIDDEN, status(() -> service.pageDirectorio("estandar@empresa.test",
@@ -344,6 +383,24 @@ class SocioServiceCoverageTest {
         assertEquals("El rubro no es válido", motivo(() -> service.updateMiPerfil("yo@empresa.test", rubroInactivo)));
         var rubroInexistente = new SocioPerfilUpdateDTO("Mi Empresa", "1", null, "Calle", null, LOCALIDAD, 99L, null);
         assertEquals(HttpStatus.BAD_REQUEST, status(() -> service.updateMiPerfil("yo@empresa.test", rubroInexistente)));
+    }
+
+    @Test
+    void updateMiPerfilQuitaLaMarcaDeDatoProvisionalDeLoQueElSocioCorrige() {
+        // Socio importado con datos provisionales que ya tiene acceso y completa su perfil.
+        Socio socio = socioLogueado("yo@empresa.test");
+        socio.setTelefono("000000000");
+        socio.setEmailContacto("import.1@incompleto.ccisj.local");
+        socio.setFechaAniversario(LocalDate.of(2000, 1, 1));
+        socio.setDireccion(new Direccion("Sin calle", null, LOCALIDAD));
+        socio.setCamposFicticios("bps,telefono,emailContacto,fechaAniversario,calle,localidad");
+        // Corrige teléfono, correo, aniversario y calle; la localidad queda igual.
+        var dto = new SocioPerfilUpdateDTO("Empresa logueada", "099123456", "real@empresa.test", "18 de Julio", "500",
+                LOCALIDAD, 1L, LocalDate.of(2010, 5, 3));
+
+        service.updateMiPerfil("yo@empresa.test", dto);
+
+        assertEquals("bps,localidad", socio.getCamposFicticios());
     }
 
     @Test

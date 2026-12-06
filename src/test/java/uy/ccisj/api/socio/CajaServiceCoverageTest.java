@@ -292,7 +292,7 @@ class CajaServiceCoverageTest {
         when(cuotas.findBySocioIdOrderByPeriodoDesc(6L)).thenReturn(List.of(cuota));
         // Antes del cobro no hay pagos; luego se lee el pago recién guardado.
         Pago guardado = conId(new Pago(socio, new BigDecimal("100"), hoy, MetodoPago.EFECTIVO), 1L);
-        when(pagos.findBySocioIdOrderByFechaEmisionAscIdAsc(6L)).thenReturn(List.of(), List.of(guardado));
+        when(pagos.findBySocioIdOrderByFechaEmisionAscIdAsc(6L)).thenReturn(List.of()).thenReturn(List.of(guardado));
         ArgumentCaptor<Pago> pago = ArgumentCaptor.forClass(Pago.class);
 
         CuentaCajaDTO cuenta = caja.registrarCobro(new RegistrarCobroDTO(6L, MetodoPago.EFECTIVO,
