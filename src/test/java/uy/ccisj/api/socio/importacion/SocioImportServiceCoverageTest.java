@@ -254,14 +254,14 @@ class SocioImportServiceCoverageTest {
     void previewDetectaDuplicadosYErrores() throws Exception {
         when(rubros.findAll()).thenReturn(List.of());
         when(users.existsByBps("100000001")).thenReturn(true);
-        when(users.existsByCedula("100000002")).thenReturn(true);
+        when(users.existsByBps("100000002")).thenReturn(true);
         when(socios.existsByRutIgnoreCase("210000000099")).thenReturn(true);
         when(users.existsByEmailIgnoreCase("ya@existe.com")).thenReturn(true);
 
         PreviewResponse response = service.preview(excel(
                 fila("", "Artigas 1", "", "", "", "", "", "", "", "", ""),
                 fila("Bps existente", "", "", "", "", "", "", "", "100000001", "", ""),
-                fila("Bps cedula", "", "", "", "", "", "", "", "100000002", "", ""),
+                fila("Bps existente con puntos", "", "", "", "", "", "", "", "100.000.002", "", ""),
                 fila("Primero", "", "", "", "", "", "uno@demo.com", "210000000001", "100000003", "", ""),
                 fila("Bps repetido", "", "", "", "", "", "", "", "100000003", "", ""),
                 fila("Rut existente", "", "", "", "", "", "", "210000000099", "100000004", "", ""),
@@ -302,7 +302,7 @@ class SocioImportServiceCoverageTest {
     void generadoresFicticiosEvitanValoresYaUsadosEnBaseOEnElExcel() throws Exception {
         when(rubros.findAll()).thenReturn(List.of());
         when(users.existsByBps("990000000001")).thenReturn(true);
-        when(users.existsByCedula("990000000002")).thenReturn(true);
+        when(users.existsByBps("990000000002")).thenReturn(true);
         when(socios.existsByRutIgnoreCase("980000000005")).thenReturn(true);
         when(users.existsByEmailIgnoreCase("import.8@incompleto.ccisj.local")).thenReturn(true);
 
@@ -382,7 +382,6 @@ class SocioImportServiceCoverageTest {
         assertEquals("123456789", activo.getBps());
         assertEquals("hash", activo.getPasswordHash());
         assertEquals(Role.SOCIO, activo.getRole());
-        assertNull(activo.getCedula());
         assertTrue(activo.isActivo());
         assertNull(activo.getFechaBaja());
         User inactivo = usuarios.getAllValues().get(2);

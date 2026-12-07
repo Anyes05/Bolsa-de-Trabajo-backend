@@ -61,7 +61,8 @@ public class ApiExceptionHandler {
             return body(HttpStatus.CONFLICT.value(), "Ya existe un socio con ese BPS");
         }
         if (message.contains("cedula")) {
-            return body(HttpStatus.CONFLICT.value(), "Ya existe un socio con esa cédula");
+            // Solo los postulantes tienen cédula única (postulantes.cedula_identidad); los socios usan BPS.
+            return body(HttpStatus.CONFLICT.value(), "Ya existe una cuenta con esa cédula");
         }
         if (message.contains("rut")) {
             return body(HttpStatus.CONFLICT.value(), "Ya existe un socio con ese RUT");

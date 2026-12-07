@@ -54,28 +54,23 @@ class NotificacionCoverageTest {
     }
 
     @Test
-    void descartaPopupsResolviendoUsuarioPorBpsOCedula() {
+    void descartaPopupsResolviendoAlSocioPorBps() {
         User socio = usuario(5L, Role.SOCIO, true);
-        when(usuarios.findByEmailIgnoreCase("12345")).thenReturn(Optional.empty());
-        when(usuarios.findByBps("12345")).thenReturn(Optional.of(socio));
-        User postulante = usuario(6L, Role.POSTULANTE, true);
-        when(usuarios.findByEmailIgnoreCase("4.567.890-1")).thenReturn(Optional.empty());
-        when(usuarios.findByBps("4.567.890-1")).thenReturn(Optional.empty());
-        when(usuarios.findByCedula("4.567.890-1")).thenReturn(Optional.of(postulante));
+        when(usuarios.findByEmailIgnoreCase("123456789")).thenReturn(Optional.empty());
+        when(usuarios.findByBps("123456789")).thenReturn(Optional.of(socio));
 
-        service.dismissPopups("12345", Role.SOCIO);
-        service.dismissPopups("4.567.890-1", Role.POSTULANTE);
+        service.dismissPopups("123456789", Role.SOCIO);
 
         verify(repository).dismissPopups(5L);
-        verify(repository).dismissPopups(6L);
     }
 
     @Test
     void rechazaUsuarioInexistenteInactivoOConOtroRol() {
         when(usuarios.findByEmailIgnoreCase(any())).thenReturn(Optional.empty());
         when(usuarios.findByBps(any())).thenReturn(Optional.empty());
-        when(usuarios.findByCedula(any())).thenReturn(Optional.empty());
         assertForbidden(() -> service.list("nadie@x.test", Role.SOCIO));
+        // Una cédula ya no identifica a ningún usuario: no hay socios con cédula de ingreso.
+        assertForbidden(() -> service.dismissPopups("4.567.890-1", Role.POSTULANTE));
 
         User inactivo = usuario(7L, Role.SOCIO, false);
         when(usuarios.findByEmailIgnoreCase("inactivo@x.test")).thenReturn(Optional.of(inactivo));

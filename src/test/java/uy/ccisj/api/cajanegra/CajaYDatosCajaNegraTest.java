@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.HashMap;
@@ -11,6 +12,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** CN-API-18 a CN-API-21: cobros de Caja (RF-09), alta de socios (RF-06) y datos personales del postulante (RF-05). */
 @DisplayName("Caja negra API — caja, socios y datos personales")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class CajaYDatosCajaNegraTest extends ApiCajaNegraBase {
 
     @ParameterizedTest(name = "[{index}] monto {0} → {1} ({2})")
@@ -24,7 +27,7 @@ class CajaYDatosCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-18 Registrar cobro: valores límite del monto recibido")
     void montoDelCobro(String monto, int esperado, String caso) {
         String admin = tokenAdmin();
-        long socioId = crearSocio(admin, cedulaUnica()).cuerpo().get("id").asLong();
+        long socioId = crearSocio(admin, bpsUnico()).cuerpo().get("id").asLong();
         Map<String, Object> cobro = new HashMap<>();
         cobro.put("socioId", socioId);
         cobro.put("metodoPago", "EFECTIVO");
@@ -39,7 +42,7 @@ class CajaYDatosCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-19 Cobro sin método de pago o a un socio inexistente es rechazado")
     void cobroInvalido() {
         String admin = tokenAdmin();
-        long socioId = crearSocio(admin, cedulaUnica()).cuerpo().get("id").asLong();
+        long socioId = crearSocio(admin, bpsUnico()).cuerpo().get("id").asLong();
         Map<String, Object> sinMetodo = new HashMap<>(Map.of("socioId", socioId, "montoRecibido", 100));
         assertThat(enviar("POST", "/admin/caja/cobros", sinMetodo, admin).status()).isEqualTo(400);
 
@@ -48,19 +51,31 @@ class CajaYDatosCajaNegraTest extends ApiCajaNegraBase {
     }
 
     @Test
-    @DisplayName("CN-API-20 Alta de socio: datos válidos, identificador repetido y campos obligatorios faltantes")
+    @DisplayName("CN-API-20 Alta de socio solo con BPS: datos válidos, BPS repetido, cédula en lugar de BPS y obligatorios faltantes")
     void altaDeSocio() {
         String admin = tokenAdmin();
-        String cedula = cedulaUnica();
-        Respuesta alta = crearSocio(admin, cedula);
+        String bps = bpsUnico();
+        Respuesta alta = crearSocio(admin, bps);
         assertThat(alta.status()).isEqualTo(201);
+        assertThat(alta.texto("bps")).isEqualTo(bps);
         // La clave provisional generada no es adivinable a partir de los datos del socio.
         String provisional = alta.texto("passwordProvisional");
-        assertThat(provisional).hasSizeGreaterThanOrEqualTo(12).doesNotContain(cedula);
+        assertThat(provisional).hasSizeGreaterThanOrEqualTo(12).doesNotContain(bps);
 
-        assertThat(crearSocio(admin, cedula).status()).isEqualTo(409);
+        assertThat(crearSocio(admin, bps).status()).isEqualTo(409);
 
-        Respuesta sinDatos = enviar("POST", "/admin/socios", Map.of("tipoIdentificador", "CEDULA"), admin);
+        // No existe la opción de registrar con cédula: una cédula de 8 dígitos no sirve como BPS
+        // y el formato anterior (tipoIdentificador CEDULA + identificador) no da de alta a nadie.
+        Respuesta conCedula = crearSocio(admin, cedulaUnica());
+        assertThat(conCedula.status()).isEqualTo(400);
+        assertThat(conCedula.texto("detail")).contains("BPS");
+        Map<String, Object> formatoAnterior = socioValido(admin, null);
+        formatoAnterior.remove("bps");
+        formatoAnterior.put("tipoIdentificador", "CEDULA");
+        formatoAnterior.put("identificador", cedulaUnica());
+        assertThat(enviar("POST", "/admin/socios", formatoAnterior, admin).status()).isEqualTo(400);
+
+        Respuesta sinDatos = enviar("POST", "/admin/socios", Map.of(), admin);
         assertThat(sinDatos.status()).isEqualTo(400);
     }
 

@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -11,6 +12,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** CN-API-01 a CN-API-08: registro, ingreso, límite de intentos y cierre de sesión (RF-01 y RF-03). */
 @DisplayName("Caja negra API — autenticación y registro (RF-01 y RF-03)")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class AutenticacionCajaNegraTest extends ApiCajaNegraBase {
 
     @Test

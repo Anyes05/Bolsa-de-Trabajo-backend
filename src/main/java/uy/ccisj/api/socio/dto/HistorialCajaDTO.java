@@ -14,6 +14,5 @@ public record HistorialCajaDTO(
         BigDecimal deudaVencida,
         List<MovimientoCajaDTO> movimientos,
         List<ReintegroProgramadoDTO> reintegrosProgramados,
-        String rut,
-        String cedula) {
+        String rut) {
 }

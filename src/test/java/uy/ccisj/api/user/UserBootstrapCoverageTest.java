@@ -54,7 +54,6 @@ class UserBootstrapCoverageTest {
         OffsetDateTime baja = OffsetDateTime.parse("2026-01-31T10:00:00-03:00");
         user.setEmail("nuevo@example.test");
         user.setBps("456");
-        user.setCedula("12345678");
         user.setPasswordHash("otro-hash");
         user.setActivo(false);
         user.setFechaBaja(baja);
@@ -64,7 +63,6 @@ class UserBootstrapCoverageTest {
 
         assertEquals("nuevo@example.test", user.getEmail());
         assertEquals("456", user.getBps());
-        assertEquals("12345678", user.getCedula());
         assertEquals("otro-hash", user.getPasswordHash());
         assertFalse(user.isActivo());
         assertEquals(baja, user.getFechaBaja());

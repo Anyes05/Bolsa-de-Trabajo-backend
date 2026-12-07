@@ -165,6 +165,11 @@ abstract class ApiCajaNegraBase {
         return String.valueOf(40_000_000 + SECUENCIA.incrementAndGet() * 7 + (int) (Math.abs(UUID.randomUUID().getMostSignificantBits()) % 7));
     }
 
+    /** BPS único de 9 dígitos: el socio se registra e ingresa solo con su BPS. */
+    static String bpsUnico() {
+        return "9" + String.format("%08d", Long.parseLong(cedulaUnica()) % 100_000_000L);
+    }
+
     Respuesta login(String rol, String identificador, String clave) {
         return enviar("POST", "/auth/login", Map.of("role", rol, "identifier", identificador, "password", clave), null);
     }
@@ -203,14 +208,13 @@ abstract class ApiCajaNegraBase {
         return rubros.cuerpo().get(0).get("id").asLong();
     }
 
-    /** El admin da de alta un socio con cédula; devuelve la respuesta (incluye la clave provisional). */
-    Respuesta crearSocio(String tokenAdmin, String cedula) {
+    /** Datos completos y válidos de un alta de socio con el BPS dado (el "RUT o cédula" fiscal va aparte). */
+    Map<String, Object> socioValido(String tokenAdmin, String bps) {
         Map<String, Object> socio = new java.util.HashMap<>();
-        socio.put("tipoIdentificador", "CEDULA");
-        socio.put("identificador", cedula);
+        socio.put("bps", bps);
         socio.put("email", unico("socio") + "@example.test");
         socio.put("razonSocial", unico("Empresa Caja Negra "));
-        socio.put("rut", cedula);
+        socio.put("rut", cedulaUnica());
         socio.put("telefono", "43420000");
         socio.put("calle", "Asamblea");
         socio.put("numero", "123");
@@ -218,22 +222,27 @@ abstract class ApiCajaNegraBase {
         socio.put("rubroId", primerRubroId(tokenAdmin));
         socio.put("esDirectivo", false);
         socio.put("fechaAniversario", "2020-05-10");
-        return enviar("POST", "/admin/socios", socio, tokenAdmin);
+        return socio;
     }
 
-    record SocioConSesion(long id, String cedula, String token) {}
+    /** El admin da de alta un socio con su BPS; devuelve la respuesta (incluye la clave provisional). */
+    Respuesta crearSocio(String tokenAdmin, String bps) {
+        return enviar("POST", "/admin/socios", socioValido(tokenAdmin, bps), tokenAdmin);
+    }
 
-    /** Alta de socio por el admin + primer ingreso con la clave provisional + cambio de clave obligatorio. */
+    record SocioConSesion(long id, String bps, String token) {}
+
+    /** Alta de socio por el admin + primer ingreso con el BPS y la clave provisional + cambio de clave obligatorio. */
     SocioConSesion socioListo(String tokenAdmin) {
-        String cedula = cedulaUnica();
-        Respuesta alta = crearSocio(tokenAdmin, cedula);
+        String bps = bpsUnico();
+        Respuesta alta = crearSocio(tokenAdmin, bps);
         if (alta.status() != 201) throw new IllegalStateException("No se creó el socio: " + alta);
-        Respuesta ingreso = login("SOCIO", cedula, alta.texto("passwordProvisional"));
+        Respuesta ingreso = login("SOCIO", bps, alta.texto("passwordProvisional"));
         if (ingreso.status() != 200) throw new IllegalStateException("No ingresó el socio: " + ingreso);
         Respuesta cambio = enviar("POST", "/auth/change-password",
                 Map.of("currentPassword", alta.texto("passwordProvisional"), "newPassword", CLAVE_VALIDA), ingreso.texto("token"));
         if (cambio.status() != 200) throw new IllegalStateException("No cambió la clave el socio: " + cambio);
-        return new SocioConSesion(alta.cuerpo().get("id").asLong(), cedula, cambio.texto("token"));
+        return new SocioConSesion(alta.cuerpo().get("id").asLong(), bps, cambio.texto("token"));
     }
 
     Map<String, Object> ofertaValida(long socioId, long rubroId) {

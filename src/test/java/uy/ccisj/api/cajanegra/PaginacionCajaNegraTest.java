@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** CN-API-22 a CN-API-27: búsqueda, filtros y paginación en el servidor de los listados. */
 @DisplayName("Caja negra API — listados paginados")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class PaginacionCajaNegraTest extends ApiCajaNegraBase {
 
     @ParameterizedTest(name = "[{index}] size={0} → {1}")
@@ -38,7 +41,7 @@ class PaginacionCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-24 Socios: la búsqueda encuentra al socio y una página fuera de rango viene vacía")
     void paginaDeSocios() {
         String admin = tokenAdmin();
-        Respuesta alta = crearSocio(admin, cedulaUnica());
+        Respuesta alta = crearSocio(admin, bpsUnico());
         String razonSocial = alta.texto("razonSocial");
 
         JsonNode encontrado = enviar("GET", "/admin/socios/pagina?q=" + razonSocial.replace(" ", "%20") + "&size=5", null, admin).cuerpo();
@@ -89,7 +92,7 @@ class PaginacionCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-27 Caja: exportación con búsqueda y oferta individual con el alcance de cada rol")
     void exportacionYOfertaPorId() {
         String admin = tokenAdmin();
-        Respuesta socio = crearSocio(admin, cedulaUnica());
+        Respuesta socio = crearSocio(admin, bpsUnico());
         String busqueda = "/admin/caja/cuentas/exportacion?q=" + socio.texto("razonSocial").replace(" ", "%20");
         // Sin estados elegidos no se exporta nada (partición vacía); con todos, aparece el socio buscado.
         Respuesta sinEstados = enviar("GET", busqueda, null, admin);

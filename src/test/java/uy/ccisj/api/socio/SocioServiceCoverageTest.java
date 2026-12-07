@@ -27,7 +27,6 @@ import uy.ccisj.api.socio.dto.SocioCreateDTO;
 import uy.ccisj.api.socio.dto.SocioPerfilUpdateDTO;
 import uy.ccisj.api.socio.dto.SocioResponseDTO;
 import uy.ccisj.api.socio.dto.SocioUpdateDTO;
-import uy.ccisj.api.socio.dto.TipoIdentificadorSocio;
 import uy.ccisj.api.user.Role;
 import uy.ccisj.api.user.User;
 import uy.ccisj.api.user.UserRepository;
@@ -110,9 +109,8 @@ class SocioServiceCoverageTest {
         return assertThrows(ResponseStatusException.class, executable).getReason();
     }
 
-    private static SocioCreateDTO alta(TipoIdentificadorSocio tipo, String identificador, String email, String rut,
-            String emailContacto, LocalDate fechaAlta) {
-        return new SocioCreateDTO(tipo, identificador, email, "  Empresa Nueva  ", rut, " 099 123 ",
+    private static SocioCreateDTO alta(String bps, String email, String rut, String emailContacto, LocalDate fechaAlta) {
+        return new SocioCreateDTO(bps, email, "  Empresa Nueva  ", rut, " 099 123 ",
                 emailContacto, "  18 de Julio ", "  ", LOCALIDAD, 1L, true, fechaAlta, LocalDate.of(2020, 3, 4));
     }
 
@@ -133,7 +131,6 @@ class SocioServiceCoverageTest {
     @Test
     void getSocioByIdDevuelveDatosCompletosOFallaConNotFound() {
         User user = user(10L, "cuenta@empresa.test", Role.SOCIO);
-        user.setCedula("12345678");
         user.setBps("123456789");
         Socio socio = socio(7L, user, "Empresa");
         socio.setDireccion(new Direccion("Calle", "12", LOCALIDAD));
@@ -142,7 +139,7 @@ class SocioServiceCoverageTest {
 
         SocioResponseDTO dto = service.getSocioById(7L);
         assertEquals(7L, dto.id());
-        assertEquals(TipoIdentificadorSocio.CEDULA, dto.tipoIdentificador());
+        assertEquals("123456789", dto.bps());
         assertEquals("Calle", dto.calle());
         assertEquals("12", dto.numero());
         assertEquals(LOCALIDAD, dto.localidad());
@@ -159,22 +156,15 @@ class SocioServiceCoverageTest {
     }
 
     @Test
-    void resuelveTipoIdentificadorSegunBpsOCedula() {
+    void exponeElBpsDelSocioYNadaSiNoTieneCuenta() {
         User conBps = user(11L, "bps@empresa.test", Role.SOCIO);
         conBps.setBps("123456789");
-        conBps.setCedula("   ");
         socio(1L, conBps, "Con BPS");
-        User sinIdentificador = user(12L, "nada@empresa.test", Role.SOCIO);
-        sinIdentificador.setBps("  ");
-        socio(2L, sinIdentificador, "Sin identificador");
         Socio sinUsuario = socio(3L, null, "Sin usuario");
 
-        assertEquals(TipoIdentificadorSocio.BPS, service.getSocioById(1L).tipoIdentificador());
-        assertNull(service.getSocioById(2L).tipoIdentificador());
+        assertEquals("123456789", service.getSocioById(1L).bps());
         SocioResponseDTO dto = service.getSocioById(3L);
-        assertNull(dto.tipoIdentificador());
         assertNull(dto.bps());
-        assertNull(dto.cedula());
         assertNull(dto.emailUsuario());
         assertNull(dto.fechaBaja());
         assertNull(dto.fotoUrl());
@@ -417,17 +407,20 @@ class SocioServiceCoverageTest {
     // ---------- alta ----------
 
     @Test
-    void createSocioValidaIdentificadorYRut() {
-        assertEquals("El número de cédula es obligatorio", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "abc", "a@b.test", RUT, null, null))));
+    void createSocioValidaBpsYRut() {
+        // El servicio valida aunque el DTO ya lo haga: no depende de que quien lo llama haya validado.
         assertEquals("El número de BPS es obligatorio", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.BPS, null, "a@b.test", RUT, null, null))));
+                alta("abc", "a@b.test", RUT, null, null))));
+        assertEquals("El número de BPS es obligatorio", motivo(() -> service.createSocio(
+                alta(null, "a@b.test", RUT, null, null))));
         assertEquals("El número de BPS debe tener al menos 9 dígitos", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.BPS, "12345678", "a@b.test", RUT, null, null))));
+                alta("12345678", "a@b.test", RUT, null, null))));
+        assertEquals("El número de BPS debe tener al menos 9 dígitos", motivo(() -> service.createSocio(
+                alta("1.234.567-8", "a@b.test", RUT, null, null))), "una cédula no sirve como usuario de ingreso");
         assertEquals("El RUT o la cédula es obligatorio", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "a@b.test", " - ", null, null))));
+                alta("123456789", "a@b.test", " - ", null, null))));
         assertEquals("Debe ser un RUT de 12 dígitos o una cédula de 8 dígitos", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "a@b.test", "1234567", null, null))));
+                alta("123456789", "a@b.test", "1234567", null, null))));
         verify(users, never()).save(any());
     }
 
@@ -435,24 +428,16 @@ class SocioServiceCoverageTest {
     void createSocioRechazaDuplicados() {
         when(users.existsByBps("123456789")).thenReturn(true);
         assertEquals("Ya existe un socio con ese BPS", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.BPS, "1.234.567-89", "a@b.test", RUT, null, null))));
-        assertEquals("Ese número ya está registrado como BPS de otro socio", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "123456789", "a@b.test", RUT, null, null))));
+                alta("1.234.567-89", "a@b.test", RUT, null, null))));
 
         when(users.existsByBps("123456789")).thenReturn(false);
-        when(users.existsByCedula("123456789")).thenReturn(true);
-        assertEquals("Ese número ya está registrado como cédula de otro socio", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.BPS, "123456789", "a@b.test", RUT, null, null))));
-        assertEquals("Ya existe un socio con esa cédula", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "123456789", "a@b.test", RUT, null, null))));
-
         when(users.existsByEmailIgnoreCase("repetido@b.test")).thenReturn(true);
         assertEquals("Ya existe una cuenta con ese correo", motivo(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", " repetido@b.test ", RUT, null, null))));
+                alta("123456789", " repetido@b.test ", RUT, null, null))));
 
         when(socios.existsByRutIgnoreCase("12345678")).thenReturn(true);
         assertEquals(HttpStatus.CONFLICT, status(() -> service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "otro@b.test", "1234.5678", null, null))));
+                alta("123456789", "otro@b.test", "1234.5678", null, null))));
         verify(users, never()).save(any());
     }
 
@@ -462,7 +447,7 @@ class SocioServiceCoverageTest {
         LocalDate fechaAlta = LocalDate.of(2024, 2, 1);
 
         SocioResponseDTO dto = service.createSocio(
-                alta(TipoIdentificadorSocio.BPS, "123.456.789", " Cuenta@Empresa.Test ", "12.345.678.901-2",
+                alta("123.456.789", " Cuenta@Empresa.Test ", "12.345.678.901-2",
                         " Ventas@Empresa.Test ", fechaAlta));
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
@@ -470,7 +455,6 @@ class SocioServiceCoverageTest {
         User guardado = userCaptor.getValue();
         assertEquals("cuenta@empresa.test", guardado.getEmail());
         assertEquals("123456789", guardado.getBps());
-        assertNull(guardado.getCedula());
         assertEquals(Role.SOCIO, guardado.getRole());
         assertTrue(guardado.isDebeCambiarPassword());
         assertTrue(guardado.getPasswordProvisionalHasta().isAfter(OffsetDateTime.now().plusHours(23)));
@@ -483,7 +467,7 @@ class SocioServiceCoverageTest {
         assertEquals("ventas@empresa.test", dto.emailContacto());
         assertEquals("18 de Julio", dto.calle());
         assertNull(dto.numero());
-        assertEquals(TipoIdentificadorSocio.BPS, dto.tipoIdentificador());
+        assertEquals("123456789", dto.bps());
         assertEquals(EstadoMorosidad.AL_DIA, dto.estadoMorosidad());
         assertTrue(dto.esDirectivo());
         assertEquals(fechaAlta, dto.fechaAlta());
@@ -500,15 +484,15 @@ class SocioServiceCoverageTest {
     }
 
     @Test
-    void createSocioConCedulaSinFechaAltaUsaHoyYAvisaSiElCorreoNoEstaConfigurado() {
+    void createSocioSinFechaAltaUsaHoyYAvisaSiElCorreoNoEstaConfigurado() {
         when(mail.isConfigured()).thenReturn(false);
 
+        // La cédula va en el campo "RUT o cédula" (dato fiscal); el usuario de ingreso sigue siendo el BPS.
         SocioResponseDTO dto = service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "1.234.567-8", "cuenta@empresa.test", "1234567-8", null, null));
+                alta("123456789", "cuenta@empresa.test", "1234567-8", null, null));
 
-        assertEquals(TipoIdentificadorSocio.CEDULA, dto.tipoIdentificador());
-        assertEquals("12345678", dto.cedula());
-        assertNull(dto.bps());
+        assertEquals("123456789", dto.bps());
+        assertEquals("12345678", dto.rut());
         assertEquals(LocalDate.now(), dto.fechaAlta());
         assertFalse(dto.credencialesEnviadas());
         assertEquals("No se envió el mail: el servicio de correo no está configurado. Podés reenviarlo después.",
@@ -521,7 +505,7 @@ class SocioServiceCoverageTest {
         when(mail.isConfigured()).thenReturn(true);
 
         SocioResponseDTO dto = service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "   ", RUT, "  ", null));
+                alta("123456789", "   ", RUT, "  ", null));
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(users).save(userCaptor.capture());
@@ -540,7 +524,7 @@ class SocioServiceCoverageTest {
                 .send(anyString(), anyString(), any(MailTemplate.Content.class));
 
         SocioResponseDTO sinMensaje = service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "cuenta@empresa.test", RUT, null, null));
+                alta("123456789", "cuenta@empresa.test", RUT, null, null));
         assertFalse(sinMensaje.credencialesEnviadas());
         assertEquals("El socio se creó, pero no se pudo enviar el mail (IllegalStateException). "
                 + "Podés reenviarlo desde esta pantalla.", sinMensaje.credencialesEnvioMensaje());
@@ -549,20 +533,20 @@ class SocioServiceCoverageTest {
         doThrow(new IllegalStateException("   ")).when(mail)
                 .send(anyString(), anyString(), any(MailTemplate.Content.class));
         assertTrue(service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "cuenta@empresa.test", RUT, null, null))
+                alta("123456789", "cuenta@empresa.test", RUT, null, null))
                 .credencialesEnvioMensaje().contains("(IllegalStateException)"));
 
         doThrow(new IllegalStateException("SMTP caído")).when(mail)
                 .send(anyString(), anyString(), any(MailTemplate.Content.class));
         assertTrue(service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "cuenta@empresa.test", RUT, null, null))
+                alta("123456789", "cuenta@empresa.test", RUT, null, null))
                 .credencialesEnvioMensaje().contains("(SMTP caído)"));
 
         String largo = "x".repeat(200);
         doThrow(new IllegalStateException(largo)).when(mail)
                 .send(anyString(), anyString(), any(MailTemplate.Content.class));
         String mensaje = service.createSocio(
-                alta(TipoIdentificadorSocio.CEDULA, "12345678", "cuenta@empresa.test", RUT, null, null))
+                alta("123456789", "cuenta@empresa.test", RUT, null, null))
                 .credencialesEnvioMensaje();
         assertTrue(mensaje.contains("(" + "x".repeat(180) + "…)"));
         assertFalse(mensaje.contains("x".repeat(181)));
@@ -699,9 +683,6 @@ class SocioServiceCoverageTest {
         assertEquals("Ya existe un socio con ese BPS", motivo(() -> service.updateSocio(7L,
                 edicion("123456789", null, RUT, 1L, null, null))));
         when(users.existsByBpsAndIdNot("123456789", 10L)).thenReturn(false);
-        when(users.existsByCedula("123456789")).thenReturn(true);
-        assertEquals(HttpStatus.CONFLICT, status(() -> service.updateSocio(7L,
-                edicion("123456789", null, RUT, 1L, null, null))));
 
         when(users.existsByEmailIgnoreCaseAndIdNot("tomado@empresa.test", 10L)).thenReturn(true);
         assertEquals("Ya existe una cuenta con ese correo", motivo(() -> service.updateSocio(7L,
@@ -774,7 +755,7 @@ class SocioServiceCoverageTest {
     void habilitarAccesoActivaLaCuentaYEnviaCredenciales() {
         User user = user(20L, "real@empresa.test", Role.SOCIO);
         user.setActivo(false);
-        user.setCedula("12345678");
+        user.setBps("123456789");
         Socio socio = socio(2L, user, "Importada");
         socio.setAccesoHabilitado(false);
         socio.setCamposFicticios("telefono");
@@ -791,7 +772,7 @@ class SocioServiceCoverageTest {
         assertEquals("Credenciales enviadas automáticamente a real@empresa.test", dto.credencialesEnvioMensaje());
         verify(socios).save(socio);
         verify(users).save(user);
-        assertTrue(mailEnviado("real@empresa.test").plain().contains("Usuario (Cédula): 12345678"));
+        assertTrue(mailEnviado("real@empresa.test").plain().contains("Usuario (BPS): 123456789"));
     }
 
     // ---------- suscripción ----------
@@ -1022,7 +1003,6 @@ class SocioServiceCoverageTest {
     @Test
     void enviarCredencialesUsaElEmailDeCuentaSiNoHayContactoYPropagaFallaDeConfiguracion() {
         User user = user(20L, " cuenta@empresa.test ", Role.SOCIO);
-        user.setCedula("  ");
         user.setBps("123456789");
         socio(2L, user, "  Empresa  ");
 

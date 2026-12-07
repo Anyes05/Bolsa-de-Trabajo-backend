@@ -21,6 +21,5 @@ public record CuentaCajaDTO(
         LocalDate fechaVencimiento,
         BigDecimal saldo,
         BigDecimal deudaVencida,
-        String rut,
-        String cedula) {
+        String rut) {
 }

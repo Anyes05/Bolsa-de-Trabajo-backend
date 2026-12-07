@@ -146,12 +146,10 @@ public class SocioImportService {
             do {
                 bpsDigits = nextBps(counters);
             } while (userRepository.existsByBps(bpsDigits)
-                    || userRepository.existsByCedula(bpsDigits)
                     || usedBps.contains(bpsDigits));
             usedBps.add(bpsDigits);
             ficticios.add(CamposFicticios.BPS);
         } else if (userRepository.existsByBps(bpsDigits)
-                || userRepository.existsByCedula(bpsDigits)
                 || !usedBps.add(bpsDigits)) {
             return duplicate(raw, razonSocial, "Ya existe un socio con ese BPS (o está repetido en el Excel)");
         }
@@ -241,7 +239,6 @@ public class SocioImportService {
     private void persist(PreparedRow row, RubroEmpleo sinClasificar) {
         String password = PasswordPolicy.generateProvisional(row.razonSocial);
         User user = new User(row.email, row.bps, passwordEncoder.encode(password), Role.SOCIO);
-        user.setCedula(null);
         user.setActivo(!row.inactivo);
         if (row.inactivo) {
             user.setFechaBaja(OffsetDateTime.now());

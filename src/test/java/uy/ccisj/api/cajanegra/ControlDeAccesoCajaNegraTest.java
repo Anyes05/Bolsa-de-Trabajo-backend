@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
@@ -15,6 +16,8 @@ import org.junit.jupiter.params.provider.CsvSource;
  * <p>Resultado esperado: 401 sin sesión, 403 con un rol que no corresponde, 2xx con el rol correcto.
  */
 @DisplayName("Caja negra API — control de acceso por rol")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class ControlDeAccesoCajaNegraTest extends ApiCajaNegraBase {
     private static Map<String, String> tokens;
 

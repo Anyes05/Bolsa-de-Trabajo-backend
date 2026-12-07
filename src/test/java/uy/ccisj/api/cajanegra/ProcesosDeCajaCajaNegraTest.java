@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.Test;
 
 /** CN-API-34 y CN-API-35: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
 @DisplayName("Caja negra API — facturación e importación del padrón")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
 
     private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -22,7 +25,7 @@ class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-34 Facturar dos veces el mismo período no duplica cuotas")
     void facturacionNoDuplicaCuotas() {
         String admin = tokenAdmin();
-        crearSocio(admin, cedulaUnica());
+        crearSocio(admin, bpsUnico());
         // Un año propio de esta prueba, para que la tarifa y el período no dependan de otras pruebas.
         Map<String, Object> tarifa = Map.of("anio", 2031, "montoBase", 500, "diaVencimiento", 10);
         assertThat(enviar("PUT", "/admin/tarifas", tarifa, admin).status()).isEqualTo(200);
@@ -46,7 +49,7 @@ class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-35 Importación del padrón: la vista previa no crea socios y omite filas repetidas o sin razón social")
     void importacionDelPadron() throws IOException {
         String admin = tokenAdmin();
-        String bps = "9" + String.format("%08d", Long.parseLong(cedulaUnica()) % 100_000_000L);
+        String bps = bpsUnico();
         String rut = "21" + bps + "0";
         byte[] excel = padron(List.of(
                 List.of("Importada " + unico("cn"), rut, bps, unico("padron") + "@example.test"),

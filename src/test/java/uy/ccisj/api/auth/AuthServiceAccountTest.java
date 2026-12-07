@@ -68,19 +68,31 @@ class AuthServiceAccountTest {
     }
 
     @Test
-    void socioNormalizaIdentificadorYBuscaCedulaComoAlternativa() {
+    void socioIngresaConSuBpsNormalizado() {
         User member = user("socio@example.com", Role.SOCIO);
         Socio socio = new Socio(member, "Empresa");
-        when(users.findByBps("1234567")).thenReturn(Optional.empty());
-        when(users.findByCedula("1234567")).thenReturn(Optional.of(member));
+        when(users.findByBps("123456789")).thenReturn(Optional.of(member));
         when(passwords.matches("clave", "hash")).thenReturn(true);
         when(socios.findByUsuarioId(any())).thenReturn(Optional.of(socio));
 
-        AuthResponse response = auth.login(new LoginRequest(Role.SOCIO, "1.234.567", "clave"));
+        AuthResponse response = auth.login(new LoginRequest(Role.SOCIO, "123.456.789", "clave"));
 
         assertEquals("Empresa", response.fullName());
         assertFalse(response.esDirectivo());
-        verify(users).findByCedula("1234567");
+        verify(users).findByBps("123456789");
+    }
+
+    @Test
+    void socioNoPuedeIngresarConCedulaNiConUnNumeroQueNoEsSuBps() {
+        // Seguridad: el único usuario de ingreso del socio es el BPS; un número que no es un BPS registrado
+        // (por ejemplo una cédula) no busca en otras columnas y responde 401 genérico, sin revelar nada.
+        when(users.findByBps("12345678")).thenReturn(Optional.empty());
+
+        assertStatus(HttpStatus.UNAUTHORIZED,
+                () -> auth.login(new LoginRequest(Role.SOCIO, "1.234.567-8", "clave")));
+        verify(users).findByBps("12345678");
+        verify(users, never()).findByEmailIgnoreCase(any());
+        verify(passwords, never()).matches(any(), any());
     }
 
     @Test

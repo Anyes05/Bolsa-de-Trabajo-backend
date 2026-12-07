@@ -86,8 +86,8 @@ public class CajaService {
 
     private List<CuentaCajaDTO> cuentasFiltradas(ListQuery query, Predicate<CuentaCajaDTO> filtro) {
         return socioRepository.findAllByOrderByRazonSocialAsc().stream()
-                .filter(socio -> query.matches(socio.getRazonSocial(), socio.getRut(), cedulaSocio(socio),
-                        identificadorSocio(socio), socio.getRubro() == null ? null : socio.getRubro().getNombreRubro(),
+                .filter(socio -> query.matches(socio.getRazonSocial(), socio.getRut(),
+                        bpsSocio(socio), socio.getRubro() == null ? null : socio.getRubro().getNombreRubro(),
                         socio.getTelefono()))
                 .map(this::toCuenta)
                 .filter(filtro)
@@ -139,15 +139,14 @@ public class CajaService {
         return new HistorialCajaDTO(
                 socioId,
                 socio.getRazonSocial(),
-                identificadorSocio(socio),
+                bpsSocio(socio),
                 socio.getRubro() == null ? null : socio.getRubro().getNombreRubro(),
                 calcularEstadoMorosidad(socio, resultado),
                 resultado.saldo(),
                 resultado.deudaVencida(),
                 historial,
                 reintegrosProgramados,
-                socio.getRut(),
-                cedulaSocio(socio));
+                socio.getRut());
     }
 
     @Transactional
@@ -403,7 +402,7 @@ public class CajaService {
                 || (cuota != null && cuota.isTimbreRecurrente());
         return new CuentaCajaDTO(
                 socio.getId(),
-                identificadorSocio(socio),
+                bpsSocio(socio),
                 socio.getRazonSocial(),
                 socio.getRubro() == null ? null : socio.getRubro().getNombreRubro(),
                 socio.getTelefono(),
@@ -417,26 +416,15 @@ public class CajaService {
                 cuota == null ? null : cuota.getFechaVencimiento(),
                 resultado.saldo(),
                 resultado.deudaVencida(),
-                socio.getRut(),
-                cedulaSocio(socio));
+                socio.getRut());
     }
 
     private EstadoMorosidad calcularEstadoMorosidad(Socio socio, SaldoCuenta.Resultado resultado) {
         return MorosidadRules.desdeDeuda(socio, resultado.deudaVencida());
     }
 
-    private String identificadorSocio(Socio socio) {
-        if (socio.getUsuario() == null) {
-            return null;
-        }
-        if (socio.getUsuario().getBps() != null && !socio.getUsuario().getBps().isBlank()) {
-            return socio.getUsuario().getBps();
-        }
-        return socio.getUsuario().getCedula();
-    }
-
-    private String cedulaSocio(Socio socio) {
-        return socio.getUsuario() == null ? null : socio.getUsuario().getCedula();
+    private String bpsSocio(Socio socio) {
+        return socio.getUsuario() == null ? null : socio.getUsuario().getBps();
     }
 
     private Socio findSocio(Long socioId, boolean bloquear) {

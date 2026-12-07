@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -12,6 +13,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** CN-API-28 a CN-API-33: bienvenida, eliminación de la cuenta y avisos de duplicados en el registro (RF-03 y RF-05). */
 @DisplayName("Caja negra API — bienvenida y eliminación de la cuenta del postulante (RF-05)")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class CuentaPostulanteCajaNegraTest extends ApiCajaNegraBase {
     private static final String RUTA = "/postulante/cuenta";
     private static final Map<String, Object> CONFIRMA = Map.of("confirmacion", "ELIMINAR");
@@ -80,7 +83,7 @@ class CuentaPostulanteCajaNegraTest extends ApiCajaNegraBase {
         assertThat(enviar("DELETE", RUTA, CONFIRMA, null).status()).isEqualTo(401);
         assertThat(enviar("DELETE", RUTA, CONFIRMA, socio.token()).status()).isEqualTo(403);
         assertThat(enviar("DELETE", RUTA, CONFIRMA, admin).status()).isEqualTo(403);
-        assertThat(login("SOCIO", socio.cedula(), CLAVE_VALIDA).status()).isEqualTo(200);
+        assertThat(login("SOCIO", socio.bps(), CLAVE_VALIDA).status()).isEqualTo(200);
         assertThat(login("ADMIN", ADMIN_EMAIL, ADMIN_PASSWORD).status()).isEqualTo(200);
     }
 

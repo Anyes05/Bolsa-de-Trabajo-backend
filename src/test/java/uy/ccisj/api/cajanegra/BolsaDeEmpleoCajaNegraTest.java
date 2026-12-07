@@ -1,5 +1,6 @@
 package uy.ccisj.api.cajanegra;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +15,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /** CN-API-11 a CN-API-16: ofertas laborales (RF-15) y postulaciones (RF-16 y RF-23), de punta a punta por HTTP. */
 @DisplayName("Caja negra API — bolsa de empleo y postulaciones (RF-15, RF-16 y RF-23)")
+// La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
+@EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
 class BolsaDeEmpleoCajaNegraTest extends ApiCajaNegraBase {
 
     /** La API rechaza cierres anteriores a hoy en America/Montevideo, no en la zona del runner. */

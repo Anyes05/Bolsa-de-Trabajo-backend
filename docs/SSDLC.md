@@ -18,6 +18,8 @@ Planificación, análisis y diseño de seguridad (básico). Las herramientas SAS
 | --- | --- | --- |
 | Fuerza bruta de login | Alto | Límite de intentos (5 / 15 min) + BCrypt |
 | Enumeración de correo/cédula | Medio | `/auth/register/availability` responde siempre genérico |
+| Socio que ingresa con algo que no es su BPS (cédula u otro número) | Medio | Alta e ingreso del socio solo por BPS (07/12/2026): lista blanca en el DTO, nueva validación en el servicio, login de SOCIO que busca solo por BPS y responde el mismo 401 que una clave incorrecta, y `socio_requiere_bps_check` en la base (V44) |
+| Cuentas de demostración con clave publicada en el repo (V4) | Alto | **Pendiente:** ver `scripts/seguridad/HALLAZGOS.md` (revisión manual del 07/12/2026) |
 | Clave provisional adivinable | Alto | Clave aleatoria de 14 caracteres (no usa razón social) |
 | JWT vivo tras logout | Alto | `token_version` + logout en servidor; JWT 2 h |
 | Socio ve todos los CV de un perfil | Alto | Solo el CV de la postulación a su oferta |
@@ -33,6 +35,7 @@ Planificación, análisis y diseño de seguridad (básico). Las herramientas SAS
 - Autenticación: BCrypt, política de clave, provisional 24 h, Google con token distinto al de sesión.
 - Autorización declarada por rol. Usuario inactivo no entra. Importado masivo sin `acceso_habilitado` no entra.
 - Validación de entradas (Bean Validation + firmas de archivo).
+- Identificación del socio solo por BPS: se valida en el DTO (lista blanca) y otra vez en el servicio, y la base lo exige con una restricción (V44). La tabla `usuarios` ya no guarda cédula de ingreso: la columna queda vacía y bloqueada hasta borrarla en la versión siguiente. La migración se detiene si encuentra una cédula cargada, en lugar de borrarla sin aviso.
 - Cifrado en tránsito (HTTPS en prod) y secretos fuera del repo (`.gitignore`).
 - Logout invalida el JWT en servidor. Cambio de clave también.
 
@@ -49,6 +52,8 @@ Correr en la máquina, **no** en GitHub Actions. Desde `Proyecto Final`:
 Anotar hallazgos en `scripts/seguridad/HALLAZGOS.md`.
 
 **Hardening prod (pendiente de deploy):** cabeceras en `nginx.conf` del frontend. Rol IAM en la EC2: no se tocó el job de CI.
+
+**Migraciones y disponibilidad:** el job `migrate` aplica Flyway a RDS antes de que el job `deploy` cambie el contenedor, y el deploy no vuelve solo a la imagen anterior si falla. Por eso una migración no debe borrar ni renombrar algo que la versión en producción todavía usa: primero se deja de usar (expandir) y se borra en una versión posterior (contraer). V44 sigue esta regla con `usuarios.cedula`.
 
 **SCA producto:** Spring Boot se actualizó de 3.3.3 (sin parches públicos OSS) a 3.5.16 el 24/11/2026. Flyway sigue fijo en 11.10.5 por la propiedad `flyway.version`. Se verificó contra PostgreSQL 17 (como RDS): 618 tests, `flyway:migrate` del pipeline sobre base vacía (40 migraciones) y arranque de la app con validación de esquema.
 

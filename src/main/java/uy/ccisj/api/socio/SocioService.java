@@ -28,7 +28,6 @@ import uy.ccisj.api.socio.dto.SocioCreateDTO;
 import uy.ccisj.api.socio.dto.SocioPerfilUpdateDTO;
 import uy.ccisj.api.socio.dto.SocioResponseDTO;
 import uy.ccisj.api.socio.dto.SocioUpdateDTO;
-import uy.ccisj.api.socio.dto.TipoIdentificadorSocio;
 import uy.ccisj.api.socio.importacion.CamposFicticios;
 import uy.ccisj.api.user.Role;
 import uy.ccisj.api.user.User;
@@ -85,7 +84,7 @@ public class SocioService {
                 .filter(socio -> !soloIncompletos
                         || !socio.camposFicticios().isEmpty()
                         || !socio.accesoHabilitado())
-                .filter(socio -> query.matches(socio.razonSocial(), socio.cedula(), socio.bps(), socio.rut(),
+                .filter(socio -> query.matches(socio.razonSocial(), socio.bps(), socio.rut(),
                         socio.nombreRubro(), socio.emailUsuario(), socio.emailContacto()))
                 .toList());
     }
@@ -190,36 +189,24 @@ public class SocioService {
         return email == null || email.endsWith("@incompleto.ccisj.local");
     }
 
+    /**
+     * Alta de socio: siempre con número de BPS, que es su usuario de ingreso. Las reglas se validan
+     * acá además de en el DTO, porque el servicio no debe depender de que el llamador haya validado.
+     */
     @Transactional
     public SocioResponseDTO createSocio(SocioCreateDTO dto) {
-        TipoIdentificadorSocio tipo = dto.tipoIdentificador();
-        String identificador = normalizeDigits(dto.identificador());
-        if (identificador.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    tipo == TipoIdentificadorSocio.CEDULA
-                            ? "El número de cédula es obligatorio"
-                            : "El número de BPS es obligatorio");
+        String bps = normalizeDigits(dto.bps());
+        if (bps.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El número de BPS es obligatorio");
         }
-        if (tipo == TipoIdentificadorSocio.BPS && identificador.length() < 9) {
+        if (bps.length() < 9) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "El número de BPS debe tener al menos 9 dígitos");
         }
         String email = trimToNull(dto.email());
         String rut = normalizeRut(dto.rut());
-        if (tipo == TipoIdentificadorSocio.BPS) {
-            if (userRepository.existsByBps(identificador)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un socio con ese BPS");
-            }
-            if (userRepository.existsByCedula(identificador)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese número ya está registrado como cédula de otro socio");
-            }
-        } else {
-            if (userRepository.existsByCedula(identificador)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un socio con esa cédula");
-            }
-            if (userRepository.existsByBps(identificador)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese número ya está registrado como BPS de otro socio");
-            }
+        if (userRepository.existsByBps(bps)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un socio con ese BPS");
         }
         if (email != null && userRepository.existsByEmailIgnoreCase(email)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una cuenta con ese correo");
@@ -231,16 +218,9 @@ public class SocioService {
         String passwordProvisional = PasswordPolicy.generateProvisional(dto.razonSocial());
         User user = new User(
                 email == null ? null : email.toLowerCase(),
-                null,
+                bps,
                 passwordEncoder.encode(passwordProvisional),
                 Role.SOCIO);
-        if (tipo == TipoIdentificadorSocio.BPS) {
-            user.setBps(identificador);
-            user.setCedula(null);
-        } else {
-            user.setBps(null);
-            user.setCedula(identificador);
-        }
         applyProvisionalPasswordWindow(user);
         userRepository.save(user);
         Direccion direccion = direccionRepository.save(new Direccion(
@@ -293,7 +273,7 @@ public class SocioService {
                 if (bps.length() < 9) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El número de BPS debe tener al menos 9 dígitos");
                 }
-                if (userRepository.existsByBpsAndIdNot(bps, user.getId()) || userRepository.existsByCedula(bps)) {
+                if (userRepository.existsByBpsAndIdNot(bps, user.getId())) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe un socio con ese BPS");
                 }
                 user.setBps(bps);
@@ -466,9 +446,6 @@ public class SocioService {
     }
 
     private void sendCredencialesEmail(Socio socio, User user, String destinatario, String passwordProvisional) {
-        boolean conCedula = user.getCedula() != null && !user.getCedula().isBlank();
-        String tipoUsuario = conCedula ? "Cédula" : "BPS";
-        String usuarioAcceso = conCedula ? user.getCedula() : user.getBps();
         String subject = "CCISJ — Tus datos para ingresar a la Bolsa de Trabajo";
         var content = MailTemplate.build(
                 "Bienvenida a la Bolsa de Trabajo",
@@ -478,7 +455,7 @@ public class SocioService {
                         "Usá los datos de abajo para ingresar. La contraseña es temporal: tenés 24 horas para entrar y elegir una definitiva.",
                         "La nueva contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula, un número y un carácter especial. Si se vence el plazo, pedile al administrador una nueva clave."),
                 List.of(
-                        new MailTemplate.Detail("Usuario (" + tipoUsuario + ")", usuarioAcceso),
+                        new MailTemplate.Detail("Usuario (BPS)", user.getBps()),
                         new MailTemplate.Detail("Contraseña provisional", passwordProvisional),
                         new MailTemplate.Detail("Sitio web", webUrl)),
                 new MailTemplate.Cta("Ingresar al sistema", webUrl),
@@ -586,14 +563,9 @@ public class SocioService {
         Direccion direccion = socio.getDireccion();
         RubroEmpleo rubro = socio.getRubro();
         EstadoMorosidad estado = resolveEstadoMorosidad(socio, user);
-        String bps = user != null ? user.getBps() : null;
-        String cedula = user != null ? user.getCedula() : null;
-        TipoIdentificadorSocio tipo = resolveTipoIdentificador(bps, cedula);
         return new SocioResponseDTO(
                 socio.getId(),
-                bps,
-                cedula,
-                tipo,
+                user != null ? user.getBps() : null,
                 socio.getRazonSocial(),
                 socio.getRut(),
                 socio.getTelefono(),
@@ -619,16 +591,6 @@ public class SocioService {
                 socio.isImportadoMasivo(),
                 socio.isAccesoHabilitado(),
                 socio.isSilenciarCorreos());
-    }
-
-    private TipoIdentificadorSocio resolveTipoIdentificador(String bps, String cedula) {
-        if (cedula != null && !cedula.isBlank()) {
-            return TipoIdentificadorSocio.CEDULA;
-        }
-        if (bps != null && !bps.isBlank()) {
-            return TipoIdentificadorSocio.BPS;
-        }
-        return null;
     }
 
     private EstadoMorosidad resolveEstadoMorosidad(Socio socio, User user) {

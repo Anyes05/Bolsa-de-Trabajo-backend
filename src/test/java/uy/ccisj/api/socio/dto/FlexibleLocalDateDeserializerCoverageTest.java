@@ -56,14 +56,14 @@ class FlexibleLocalDateDeserializerCoverageTest {
     @Test
     void socioCreateTambienUsaElDeserializadorFlexible() throws Exception {
         SocioCreateDTO dto = mapper.readValue("""
-                {"tipoIdentificador":"CEDULA","identificador":"1234567","email":"a@example.test",
+                {"bps":"123456789","email":"a@example.test",
                  "razonSocial":"Empresa","rut":"1","telefono":"099","calle":"C","localidad":"L","rubroId":1,
                  "esDirectivo":true,"fechaAlta":"01/01/2020","fechaAniversario":"2020-01-01"}
                 """, SocioCreateDTO.class);
 
         assertEquals(LocalDate.of(2020, 1, 1), dto.fechaAlta());
         assertEquals(LocalDate.of(2020, 1, 1), dto.fechaAniversario());
-        assertEquals(TipoIdentificadorSocio.CEDULA, dto.tipoIdentificador());
+        assertEquals("123456789", dto.bps());
         assertTrue(dto.esDirectivo());
     }
 }

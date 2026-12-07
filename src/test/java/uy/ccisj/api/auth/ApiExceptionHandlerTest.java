@@ -55,7 +55,7 @@ class ApiExceptionHandlerTest {
     @CsvSource({
             "'duplicate email', 'Ya existe una cuenta con ese correo'",
             "'duplicate bps', 'Ya existe un socio con ese BPS'",
-            "'duplicate cedula', 'Ya existe un socio con esa cédula'",
+            "'duplicate cedula_identidad', 'Ya existe una cuenta con esa cédula'",
             "'duplicate rut', 'Ya existe un socio con ese RUT'",
             "'other constraint', 'Los datos chocan con un registro existente'"
     })

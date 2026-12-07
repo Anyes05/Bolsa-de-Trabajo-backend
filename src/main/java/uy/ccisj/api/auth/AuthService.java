@@ -111,8 +111,8 @@ public class AuthService {
             if (identifier.isBlank()) {
                 return Optional.empty();
             }
-            return userRepository.findByBps(identifier)
-                    .or(() -> userRepository.findByCedula(identifier));
+            // El socio ingresa solo con su número de BPS: no hay acceso de socios por cédula.
+            return userRepository.findByBps(identifier);
         }
         return userRepository.findByEmailIgnoreCase(request.identifier());
     }

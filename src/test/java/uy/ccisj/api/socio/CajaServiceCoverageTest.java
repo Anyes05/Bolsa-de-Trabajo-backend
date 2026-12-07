@@ -61,9 +61,8 @@ class CajaServiceCoverageTest {
         return entidad;
     }
 
-    private static User usuario(String bps, String cedula, boolean activo) {
-        User user = new User("socio" + bps + cedula + "@example.test", bps, "hash", Role.SOCIO);
-        user.setCedula(cedula);
+    private static User usuario(String bps, boolean activo) {
+        User user = new User("socio" + bps + "@example.test", bps, "hash", Role.SOCIO);
         user.setActivo(activo);
         return user;
     }
@@ -90,9 +89,9 @@ class CajaServiceCoverageTest {
 
     @Test
     void resumenCuentaAlDiaPendientesEInactivosConDatosDeCuota() {
-        Socio alDia = socio(1L, usuario("BPS1", "111", true), EstadoMorosidad.AL_DIA);
+        Socio alDia = socio(1L, usuario("BPS1", true), EstadoMorosidad.AL_DIA);
         alDia.setRubro(new RubroEmpleo("Comercio"));
-        Socio moroso = socio(2L, usuario(" ", "222", true), EstadoMorosidad.AL_DIA);
+        Socio moroso = socio(2L, usuario("BPS2", true), EstadoMorosidad.AL_DIA);
         Socio inactivo = socio(3L, null, EstadoMorosidad.INACTIVO);
         when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(alDia, moroso, inactivo));
 
@@ -137,13 +136,16 @@ class CajaServiceCoverageTest {
         assertEquals(3, primera.totalPages());
         // Búsqueda por rubro sin distinguir mayúsculas ni tildes.
         assertEquals(1, caja.listarCuentas(ListQuery.of("COMERCIO", 0, 100), CajaService.FiltroCaja.TODOS).totalElements());
+        // Búsqueda por BPS, el identificador del socio.
+        assertEquals(List.of(2L), caja.listarCuentas(ListQuery.of("bps2", 0, 100), CajaService.FiltroCaja.TODOS)
+                .content().stream().map(cuenta -> cuenta.socioId()).toList());
         // Exportación: solo los estados pedidos; sin estados no exporta nada.
         assertEquals(1, caja.cuentasParaExportar(ListQuery.of(null, null, null), java.util.Set.of(EstadoMorosidad.MOROSO)).size());
         assertTrue(caja.cuentasParaExportar(ListQuery.of(null, null, null), java.util.Set.of()).isEmpty());
 
         CuentaCajaDTO cuenta1 = cuentas.get(0);
         assertEquals("BPS1", cuenta1.bps());
-        assertEquals("111", cuenta1.cedula());
+        assertEquals("RUT1", cuenta1.rut());
         assertEquals("Comercio", cuenta1.nombreRubro());
         assertEquals(0, new BigDecimal("25").compareTo(cuenta1.montoTimbre()));
         assertTrue(cuenta1.timbreRecurrente());
@@ -152,7 +154,7 @@ class CajaServiceCoverageTest {
         assertEquals(mesActual, cuenta1.periodo());
 
         CuentaCajaDTO cuenta2 = cuentas.get(1);
-        assertEquals("222", cuenta2.bps(), "BPS en blanco usa la cédula como identificador");
+        assertEquals("BPS2", cuenta2.bps());
         assertEquals(EstadoMorosidad.MOROSO, cuenta2.estadoMorosidad());
         assertEquals(0, new BigDecimal("15").compareTo(cuenta2.montoTimbre()));
         assertTrue(cuenta2.timbreRecurrente());
@@ -161,7 +163,6 @@ class CajaServiceCoverageTest {
 
         CuentaCajaDTO cuenta3 = cuentas.get(2);
         assertNull(cuenta3.bps());
-        assertNull(cuenta3.cedula());
         assertNull(cuenta3.cuotaId());
         assertNull(cuenta3.estadoCuota());
         assertNull(cuenta3.montoCuota());
@@ -174,7 +175,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void cuentaConCuotaSinTimbreNoRecurrenteQuedaEnCero() {
-        Socio socio = socio(4L, usuario(null, "444", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(4L, usuario("BPS4", true), EstadoMorosidad.AL_DIA);
         Cuota cuota = cuota(40L, socio, mesActual, "100", EstadoCuota.PENDIENTE);
         cuota.setMontoTimbre(null);
         when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(socio));
@@ -182,7 +183,7 @@ class CajaServiceCoverageTest {
 
         CuentaCajaDTO cuenta = caja.listarCuentas(ListQuery.of(null, null, null), null).content().getFirst();
 
-        assertEquals("444", cuenta.bps(), "sin BPS se informa la cédula");
+        assertEquals("BPS4", cuenta.bps());
         assertEquals(0, cuenta.montoTimbre().signum());
         assertFalse(cuenta.timbreRecurrente());
     }
@@ -191,7 +192,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void historialOrdenaMovimientosYCalculaSaldoAFavorUtilizado() {
-        User user = usuario("BPS5", "555", true);
+        User user = usuario("BPS5", true);
         Socio socio = socio(5L, user, EstadoMorosidad.AL_DIA);
         socio.setRubro(new RubroEmpleo("Industria"));
         when(socios.findById(5L)).thenReturn(Optional.of(socio));
@@ -221,7 +222,6 @@ class CajaServiceCoverageTest {
         assertEquals(5L, historial.socioId());
         assertEquals("Empresa 5", historial.razonSocial());
         assertEquals("BPS5", historial.bps());
-        assertEquals("555", historial.cedula());
         assertEquals("RUT5", historial.rut());
         assertEquals("Industria", historial.nombreRubro());
         // Cargos: 100 + 30 + 10 = 140; pagos: 50 + 40 = 90.
@@ -266,7 +266,6 @@ class CajaServiceCoverageTest {
 
         assertNull(historial.nombreRubro());
         assertNull(historial.bps());
-        assertNull(historial.cedula());
         assertTrue(historial.movimientos().isEmpty());
         assertTrue(historial.reintegrosProgramados().isEmpty());
         assertEquals(0, historial.saldo().signum());
@@ -286,7 +285,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void registrarCobroGuardaPagoConReferenciasNormalizadasYActualizaMorosidad() {
-        Socio socio = socio(6L, usuario("BPS6", "666", true), EstadoMorosidad.MOROSO);
+        Socio socio = socio(6L, usuario("BPS6", true), EstadoMorosidad.MOROSO);
         bloquear(socio);
         Cuota cuota = cuota(600L, socio, mesActual.minusMonths(3), "100", EstadoCuota.PENDIENTE);
         when(cuotas.findBySocioIdOrderByPeriodoDesc(6L)).thenReturn(List.of(cuota));
@@ -311,7 +310,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void registrarCobroSinReferenciaNiObservacionesYSocioInactivoConDeuda() {
-        Socio socio = socio(7L, usuario("BPS7", "777", false), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(7L, usuario("BPS7", false), EstadoMorosidad.INACTIVO);
         bloquear(socio);
         when(cuotas.findBySocioIdOrderByPeriodoDesc(7L))
                 .thenReturn(List.of(cuota(700L, socio, mesActual, "100", EstadoCuota.PENDIENTE)));
@@ -328,7 +327,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void registrarCobroRechazaInactivoSinDeudaYSocioInexistente() {
-        Socio socio = socio(8L, usuario("BPS8", "888", true), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(8L, usuario("BPS8", true), EstadoMorosidad.INACTIVO);
         bloquear(socio);
 
         var conflicto = assertThrows(ResponseStatusException.class, () -> caja.registrarCobro(
@@ -345,7 +344,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void reintegroPuntualQuedaPendienteHastaLaProximaFacturacionYNoTocaLaCuota() {
-        Socio socio = socio(9L, usuario("BPS9", "999", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(9L, usuario("BPS9", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         Cuota vigente = cuota(900L, socio, mesActual, "100", EstadoCuota.PENDIENTE);
         when(cuotas.findFirstBySocioIdOrderByPeriodoDesc(9L)).thenReturn(Optional.of(vigente));
@@ -370,7 +369,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void reintegroRecurrenteCreaProgramadoSinCargoInmediatoYMarcaTimbreEnCuotaVigente() {
-        Socio socio = socio(10L, usuario("BPS10", "1010", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(10L, usuario("BPS10", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         Cuota vigente = cuota(1000L, socio, mesActual, "100", EstadoCuota.PENDIENTE);
         when(cuotas.findFirstBySocioIdOrderByPeriodoDesc(10L)).thenReturn(Optional.of(vigente));
@@ -396,7 +395,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void facturacionDelMesSiguienteEmiteElPuntualPendienteConFechaDelPeriodoYLoQuita() {
-        Socio socio = socio(25L, usuario("BPS25", "2525", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(25L, usuario("BPS25", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Fotocopias",
                 new BigDecimal("12"), mesActual), 250L);
@@ -420,7 +419,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void recurrenteSeEmiteRecienConLaFacturacionDelPeriodoEnCurso() {
-        Socio socio = socio(26L, usuario("BPS26", "2626", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(26L, usuario("BPS26", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado recurrente = conId(new ReintegroProgramado(socio, "Timbre",
                 BigDecimal.TEN, mesActual), 260L);
@@ -439,7 +438,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void bajaDelSocioEmiteLosPuntualesPendientesPeroNoLosRecurrentes() {
-        Socio socio = socio(27L, usuario("BPS27", "2727", false), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(27L, usuario("BPS27", false), EstadoMorosidad.INACTIVO);
         ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto",
                 new BigDecimal("7"), mesActual), 270L);
         ReintegroProgramado recurrente = conId(new ReintegroProgramado(socio, "Timbre",
@@ -459,7 +458,7 @@ class CajaServiceCoverageTest {
     @Test
     void reintegroRecurrenteNoFallaSinCuota() {
         when(programados.saveAndFlush(any())).thenAnswer(invocation -> conId(invocation.getArgument(0), 78L));
-        Socio sinCuota = socio(12L, usuario("BPS12", "1212", true), EstadoMorosidad.AL_DIA);
+        Socio sinCuota = socio(12L, usuario("BPS12", true), EstadoMorosidad.AL_DIA);
         bloquear(sinCuota);
         assertDoesNotThrow(() -> caja.registrarReintegro(12L,
                 new RegistrarReintegroDTO("Timbre", new BigDecimal("25"), true)));
@@ -467,7 +466,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void reintegroASocioInactivoEsConflicto() {
-        Socio socio = socio(13L, usuario("BPS13", "1313", true), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(13L, usuario("BPS13", true), EstadoMorosidad.INACTIVO);
         bloquear(socio);
 
         var error = assertThrows(ResponseStatusException.class, () -> caja.registrarReintegro(13L,
@@ -482,7 +481,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void eliminarProgramadoDejaElCargoDelMesPendienteDeFacturarYLoBorra() {
-        Socio socio = socio(14L, usuario("BPS14", "1414", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(14L, usuario("BPS14", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", new BigDecimal("30"),
                 mesActual.minusMonths(2)), 140L);
@@ -503,7 +502,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void cancelarPuntualPendienteLoBorraSinGenerarCargos() {
-        Socio socio = socio(28L, usuario("BPS28", "2828", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(28L, usuario("BPS28", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto", BigDecimal.TEN, mesActual), 280L);
         when(programados.findById(280L)).thenReturn(Optional.of(puntual));
@@ -517,7 +516,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void unPendienteDeFacturarNoSeModifica() {
-        Socio socio = socio(29L, usuario("BPS29", "2929", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(29L, usuario("BPS29", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado puntual = conId(ReintegroProgramado.puntual(socio, "Gasto", BigDecimal.TEN, mesActual), 290L);
         when(programados.findById(290L)).thenReturn(Optional.of(puntual));
@@ -531,7 +530,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void modificarRecurrenteConservaElCargoDelMesConLosValoresAnterioresYCambiaDesdeElProximo() {
-        Socio socio = socio(30L, usuario("BPS30", "3030", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(30L, usuario("BPS30", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN,
                 mesActual.minusMonths(1)), 300L);
@@ -549,7 +548,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void guardarRecurrenteSinCambiosNoGeneraPendientes() {
-        Socio socio = socio(31L, usuario("BPS31", "3131", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(31L, usuario("BPS31", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, mesActual), 310L);
         when(programados.findById(310L)).thenReturn(Optional.of(programado));
@@ -562,7 +561,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void eliminarProgramadoDeSocioInactivoNoGeneraCargo() {
-        Socio socio = socio(15L, usuario("BPS15", "1515", true), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(15L, usuario("BPS15", true), EstadoMorosidad.INACTIVO);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, mesActual), 150L);
         when(programados.findById(150L)).thenReturn(Optional.of(programado));
@@ -575,8 +574,8 @@ class CajaServiceCoverageTest {
 
     @Test
     void programadoDeOtroSocioOInexistenteDevuelve404() {
-        Socio socio = socio(16L, usuario("BPS16", "1616", true), EstadoMorosidad.AL_DIA);
-        Socio otro = socio(17L, usuario("BPS17", "1717", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(16L, usuario("BPS16", true), EstadoMorosidad.AL_DIA);
+        Socio otro = socio(17L, usuario("BPS17", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         when(programados.findById(170L)).thenReturn(Optional.of(
                 conId(new ReintegroProgramado(otro, "Ajeno", BigDecimal.TEN, mesActual), 170L)));
@@ -592,7 +591,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void reactivarProgramadoPausadoLoDifiereAlMesSiguiente() {
-        Socio socio = socio(18L, usuario("BPS18", "1818", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(18L, usuario("BPS18", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN,
                 mesActual.minusMonths(5)), 180L);
@@ -610,7 +609,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void pausarProgramadoActivoConservaCargoSiNoExistiaYMantieneDesde() {
-        Socio socio = socio(19L, usuario("BPS19", "1919", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(19L, usuario("BPS19", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         LocalDate desde = mesActual.minusMonths(1);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, desde), 190L);
@@ -628,7 +627,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void activarProgramadoEnSocioInactivoEsConflictoPeroPausarloNo() {
-        Socio socio = socio(20L, usuario("BPS20", "2020", true), EstadoMorosidad.INACTIVO);
+        Socio socio = socio(20L, usuario("BPS20", true), EstadoMorosidad.INACTIVO);
         bloquear(socio);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, mesActual), 200L);
         when(programados.findById(200L)).thenReturn(Optional.of(programado));
@@ -644,7 +643,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void editarProgramadoPausadoSinReactivarloNoCambiaSuVigencia() {
-        Socio socio = socio(24L, usuario("BPS24", "2424", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(24L, usuario("BPS24", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         LocalDate desde = mesActual.minusMonths(3);
         ReintegroProgramado programado = conId(new ReintegroProgramado(socio, "Timbre", BigDecimal.TEN, desde), 240L);
@@ -663,7 +662,7 @@ class CajaServiceCoverageTest {
 
     @Test
     void generarReintegrosSoloEmiteProgramadosActivosVigentesYNoDuplicados() {
-        Socio socio = socio(21L, usuario("BPS21", "2121", true), EstadoMorosidad.AL_DIA);
+        Socio socio = socio(21L, usuario("BPS21", true), EstadoMorosidad.AL_DIA);
         bloquear(socio);
         LocalDate periodo = mesActual;
         ReintegroProgramado vigente = conId(new ReintegroProgramado(socio, "Vigente", BigDecimal.TEN, periodo), 1L);

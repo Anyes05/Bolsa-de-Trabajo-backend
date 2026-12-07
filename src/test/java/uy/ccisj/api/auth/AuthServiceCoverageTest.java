@@ -133,7 +133,6 @@ class AuthServiceCoverageTest {
             assertEquals(HttpStatus.UNAUTHORIZED, error.getStatusCode());
         }
         verify(users, never()).findByBps(any());
-        verify(users, never()).findByCedula(any());
     }
 
     @Test

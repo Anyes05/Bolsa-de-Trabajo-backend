@@ -73,7 +73,7 @@ class SocioControladoresCoverageTest {
         SocioSubscriptionHistory history = mock(SocioSubscriptionHistory.class);
         SocioController controller = new SocioController(service, history);
         SocioResponseDTO socio = mock(SocioResponseDTO.class);
-        SocioCreateDTO create = new SocioCreateDTO(uy.ccisj.api.socio.dto.TipoIdentificadorSocio.BPS, "123",
+        SocioCreateDTO create = new SocioCreateDTO("123456789",
                 "socio@example.test", "Empresa", "211111110011", "099000000", null, "Calle", "1", "San José",
                 1L, false, LocalDate.of(2020, 1, 1), LocalDate.of(1990, 5, 5));
         SocioUpdateDTO update = mock(SocioUpdateDTO.class);

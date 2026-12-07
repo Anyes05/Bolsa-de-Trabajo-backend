@@ -69,7 +69,6 @@ public class NotificacionService {
     private User requireRole(String principal, Role role) {
         return userRepository.findByEmailIgnoreCase(principal)
                 .or(() -> userRepository.findByBps(principal))
-                .or(() -> userRepository.findByCedula(principal))
                 .filter(user -> user.isActivo() && user.getRole() == role)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "Se requiere una cuenta activa con el rol adecuado"));

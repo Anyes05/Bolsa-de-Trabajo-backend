@@ -4,6 +4,20 @@
 La corrida del 2026-11-23 (Boot 3.3.3) queda abajo como histórico.
 Frontend (ESLint, npm audit, Trivy del lockfile, ZAP): `Bolsa-de-Trabajo-frontend/scripts/seguridad/HALLAZGOS.md`.
 
+## Revisión manual del 2026-12-07
+
+Hallazgo de una revisión a mano de las migraciones, hecha durante el cambio a socios solo con BPS. No sale de ninguna herramienta.
+
+| # | Hallazgo | Riesgo | Estado |
+| --- | --- | --- | --- |
+| 1 | **Cuentas de demostración con clave publicada.** `V4__seed_demo_users.sql` crea un ADMIN (`admin@ccisj.org.uy`) y dos socios (BPS 111111111 y 123456789). Sus contraseñas están escritas en el archivo, dentro del repositorio. Flyway aplica V4 en toda base que migra desde las primeras versiones, así que probablemente también corrió en producción. Nada desactiva esas cuentas ni les obliga a cambiar la clave, y `ops/reset/reset.sql` conserva a todos los ADMIN. Si siguen activas con esas claves, cualquiera con acceso al repositorio entra como administrador. El límite de intentos no ayuda, porque la clave es conocida. | Alto (CWE-798 / CWE-1392); crítico si el ADMIN sigue activo en producción | **Abierto.** No se cambió nada: primero hay que confirmar en producción si esas cuentas existen, si conservan la clave original y si alguien las usa. |
+
+Cómo corregirlo (a decidir con el equipo):
+
+- Si el ADMIN de demostración se usa en producción, cambiarle la clave ahora mismo.
+- Agregar una migración nueva que desactive las tres cuentas (`activo = false`) o que les reemplace la clave por una aleatoria que nadie conozca. Hacerlo solo después de confirmar que los administradores reales usan otras cuentas. Exigir el cambio de clave (`debe_cambiar_password`) no alcanza: quien conoce la clave publicada podría entrar primero y elegir la nueva.
+- No editar V4: Flyway rechaza una migración ya aplicada si cambia su checksum.
+
 ## Corrida del 2026-11-30
 
 | Escaneo | Herramienta | Alcance | Resultado | Antes (23/11, Boot 3.3.3) |

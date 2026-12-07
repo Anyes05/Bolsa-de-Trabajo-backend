@@ -134,7 +134,7 @@ Estados:
 
 | RF | Estado observado | Qué probar ahora / diferencia pendiente | Evidencia principal |
 |---|---|---|---|
-| RF-01 | Implementado con ampliación de identificación | CRUD con baja lógica, campos del socio, fechas y directivo. El sistema admite BPS **o cédula** excluyentes, no BPS obligatorio para todos. Probar ambos identificadores y duplicados. | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [V24](src/main/resources/db/migration/V24__socio_cedula_xor_bps.sql). |
+| RF-01 | Implementado | CRUD con baja lógica, campos del socio, fechas y directivo. El socio se registra **solo con su número de BPS** (9 dígitos o más), que también es su usuario de ingreso. Desde V44 (07/12/2026) no hay alta ni ingreso de socios con cédula: la cédula de una persona física va en el campo RUT/Cédula, que es solo un dato fiscal. Probar BPS válido y con puntos o guiones; menos de 9 dígitos, una cédula enviada como BPS, letras o símbolos (400); BPS repetido (409). | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [SocioCreateDTO](src/main/java/uy/ccisj/api/socio/dto/SocioCreateDTO.java), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [SocioCreateDTOValidationTest](src/test/java/uy/ccisj/api/socio/dto/SocioCreateDTOValidationTest.java). |
 | RF-02 | Parcial | Existen monto, medio, cobros y reintegros puntuales/recurrentes. La fecha del cobro se asigna con `LocalDate.now()`; no existe elección manual de fecha en el DTO. No planificar un selector de fecha de pago como función disponible. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [RegistrarCobroDTO](src/main/java/uy/ccisj/api/socio/dto/RegistrarCobroDTO.java). |
 | RF-03 | Parcial / semántica divergente | Hay filtros y colores. “Con deuda” usa saldo positivo; “Al día” usa ausencia de deuda vencida y puede tener cargos aún no vencidos, por lo que no equivale siempre a cuenta saldada. Probar esa diferencia y resolver la redacción del RF. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [SaldoCuenta](src/main/java/uy/ccisj/api/socio/SaldoCuenta.java), frontend `src/utils/cajaFilters.ts`. |
 | RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java). |
@@ -152,7 +152,7 @@ Estados:
 | RF-16 | Implementado mediante acción explícita | Leer notificaciones y comunicar selección/no selección. El socio usa la acción de notificar/contactar: cambiar solo el estado de una candidatura no equivale a enviar ese correo. Probar empresa real incluso en oferta reservada. | [SocioBolsaController](src/main/java/uy/ccisj/api/socio/SocioBolsaController.java), [NotificacionService](src/main/java/uy/ccisj/api/notificacion/NotificacionService.java). |
 | RF-17 | Implementado con cierre adicional | Pop-up bloqueante: no cerrar por Escape/fondo; permite X y botón de confirmación/cierre. No exigir exclusivamente X sin acordar ese ajuste de UX. | Frontend `src/components/socio/SocioShell.vue`, [NotificacionService](src/main/java/uy/ccisj/api/notificacion/NotificacionService.java). |
 | RF-18 | Parcial | Fotos para los tres roles. ADMIN: foto/contraseña, correo de acceso solo lectura. SOCIO: datos de empresa, contacto y contraseña. POSTULANTE: datos/foto y formulario de cambio de contraseña local con clave actual, nueva y confirmación; correo deshabilitado. Cuentas creadas solo con Google mantienen ingreso Google; no se agregó recuperación/creación de clave sin clave actual. No hay silenciado de correo ni descripción genérica editable en todos los perfiles. | [ProfilePhotoService](src/main/java/uy/ccisj/api/auth/ProfilePhotoService.java), [AuthService](src/main/java/uy/ccisj/api/auth/AuthService.java), [User](src/main/java/uy/ccisj/api/user/User.java); frontend `AdminPerfilView.vue`, `SocioPerfilView.vue`, `PostulanteMiPerfilView.vue`. |
-| RF-19 | Implementado con ampliación | Selección de rol, acceso socio por BPS/cédula, correo/clave para otros roles y Google para postulantes; logout en shells. Correo válido no está restringido globalmente a dominio Gmail/institucional: no presumir esa validación. | [AuthService](src/main/java/uy/ccisj/api/auth/AuthService.java), [GoogleAuthService](src/main/java/uy/ccisj/api/auth/GoogleAuthService.java), frontend `SessionView.vue` y shells. |
+| RF-19 | Implementado con ampliación | Selección de rol, acceso socio **solo por BPS** (una cédula u otro número da 401, el mismo mensaje que una clave incorrecta), correo/clave para otros roles y Google para postulantes; logout en shells. Correo válido no está restringido globalmente a dominio Gmail/institucional: no presumir esa validación. | [AuthService](src/main/java/uy/ccisj/api/auth/AuthService.java), [GoogleAuthService](src/main/java/uy/ccisj/api/auth/GoogleAuthService.java), frontend `SessionView.vue` y shells. |
 | RF-20 | Implementado | Baja desactiva usuario; obligación y plazo de 24 h para cambio de clave provisional; comprobar también token previo a la baja y bloqueo de rutas antes del cambio. | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [AuthService](src/main/java/uy/ccisj/api/auth/AuthService.java), [JwtAuthenticationFilter](src/main/java/uy/ccisj/api/auth/JwtAuthenticationFilter.java). |
 | RF-21 | Implementado con fallo explícito | Alta intenta enviar credenciales; si SMTP falla, el socio puede quedar creado con resultado de envío fallido y opción de reenvío. Probar este contrato; no exigir recepción garantizada por el alta. | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java). |
 | RF-22 | Implementado | Gestión de Socios busca por razón social, BPS, RUT y otros datos; Caja mantiene su búsqueda fiscal. No confundir ambos buscadores. | Frontend `src/views/admin/AdminSociosView.vue`, `src/utils/cajaFilters.ts`. |
@@ -165,7 +165,7 @@ Las referencias frontend de esta tabla corresponden al [repositorio frontend](ht
 
 | RNF | Estado observado | Alcance de testing real / brecha | Evidencia |
 |---|---|---|---|
-| RNF-01 | Implementado con ampliación | IDs autogenerados y unicidad de BPS; también se admite cédula única excluyente. Validar restricciones reales, no exigir BPS para socios registrados con cédula. | [V1](src/main/resources/db/migration/V1__initial_auth_schema.sql), [V24](src/main/resources/db/migration/V24__socio_cedula_xor_bps.sql), [User](src/main/java/uy/ccisj/api/user/User.java). |
+| RNF-01 | Implementado | IDs autogenerados y unicidad de BPS. V44 exige a todo usuario SOCIO un BPS no vacío (`socio_requiere_bps_check`) y deja la columna `usuarios.cedula` vacía y bloqueada (`usuario_sin_cedula_check`); se borra en la versión siguiente (ver 2.2). La migración se detiene y se revierte si encuentra una cédula cargada o un socio sin BPS, para no perder ni romper datos en silencio. Validar con PostgreSQL real: `SocioSoloBpsMigrationDatabaseTest`. | [V1](src/main/resources/db/migration/V1__initial_auth_schema.sql), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [User](src/main/java/uy/ccisj/api/user/User.java), [SocioSoloBpsMigrationDatabaseTest](src/test/java/uy/ccisj/api/user/SocioSoloBpsMigrationDatabaseTest.java). |
 | RNF-02 | Implementado; responsive por verificar visualmente | Vue 3, Java 21/Spring Boot, REST/JPA/Hibernate/Flyway. Revisar build/migraciones y escritorio/móvil. | [pom.xml](pom.xml), [application.yml](src/main/resources/application.yml), frontend `package.json`, `src/assets/css/app.css`. |
 | RNF-03 | Parcial | Spring Security, BCrypt, JWT y Google con validación de ID token existen. No se usa un flujo configurado de Spring `oauth2Login`; probar la implementación Google real. No se encontraron SAST/DAST en los workflows ni páginas/registro de aceptación de términos/privacidad. HTTPS forzado y política TLS no quedan demostrados por el repo: Nginx del contenedor escucha HTTP 80; un proxy externo podría terminar TLS. Verificar despliegue con autorización. No certificar la Ley 18.331 solo con pruebas técnicas. | [SecurityConfig](src/main/java/uy/ccisj/api/auth/SecurityConfig.java), [GoogleTokenVerifier](src/main/java/uy/ccisj/api/auth/GoogleTokenVerifier.java), [pom.xml](pom.xml), [workflow backend](.github/workflows/ci-cd.yml); frontend `nginx.conf`, workflows y rutas. |
 | RNF-04 | Integración/configuración existente; despliegue por verificar | Docker, GitHub Actions, despliegue EC2/ECR, referencia a RDS y servicio S3 presentes. La salud, permisos y configuración actual de AWS requieren evidencia del entorno. Frontend test y deploy son workflows separados: no hay dependencia explícita del deploy sobre el resultado del workflow test. | [Dockerfile](Dockerfile), [workflow backend](.github/workflows/ci-cd.yml), [S3StorageService](src/main/java/uy/ccisj/api/storage/S3StorageService.java); frontend `Dockerfile`, `.github/workflows/deploy-ecr.yml`, `.github/workflows/test.yml`. |
@@ -196,7 +196,9 @@ Decisiones pendientes antes de fijar resultados esperados:
 
 - [ ] Ratificar la exclusión de recargos y documentar el modelo real de cuota anual parametrizada con emisión mensual.
 - [ ] Acordar si “Al día” significa saldo cero o ausencia de deuda vencida, y si Bolsa se restringe a no morosos.
-- [ ] Aclarar BPS/cédula y el modelo de hasta cuatro rubros por perfil frente al texto original.
+- [x] BPS/cédula: resuelto el 07/12/2026. Los socios se registran e ingresan solo con BPS (V44); ningún socio se había registrado con cédula.
+- [ ] En la versión siguiente a la que lleva V44 a producción: agregar una migración con `ALTER TABLE usuarios DROP COLUMN cedula;`. V44 la deja vacía y bloqueada, sin borrarla, porque el job `migrate` corre antes de cambiar el contenedor y la versión anterior todavía la lee (ver la sección del 07/12/2026).
+- [ ] Aclarar el modelo de hasta cuatro rubros por perfil frente al texto original.
 - [ ] Acordar filtros propios del modal Excel frente a heredar los del listado y directorio de activos frente a todos los socios.
 - [ ] Resolver las brechas de RF-18 y RNF-03/RNF-06 sin declararlas probadas por otras funciones.
 - [ ] Corregir “SMTP (Gmail API)” para distinguir protocolos y alcance de integración.
@@ -382,6 +384,7 @@ Las suites de base de datos tienen activación explícita:
 | SocioSubscriptionDatabaseTest | `subscriptionTestJdbcUrl` |
 | CajaInactivePaymentsDatabaseTest | `cajaTestJdbcUrl` |
 | OfertaCompanyVisibilityDatabaseTest | `offerVisibilityTestJdbcUrl` |
+| SocioSoloBpsMigrationDatabaseTest | `testJdbcUrl` (la misma base que la caja negra; crea y borra esquemas propios) |
 
 Antes de ejecutarlas, revisar en cada fixture la base/usuario de prueba que espera. No basta con pasar una URL ni deben apuntar a producción. La unificación de esa configuración y su provisión automática forma parte de Fase 2.
 
@@ -480,3 +483,45 @@ Si el reporte muestra de golpe cientos de líneas sin cubrir y el log de Maven d
 `Execution data ... does not match`, no es una caída de cobertura: el IDE (extensión Java de
 VS Code) recompiló `target/classes` mientras corrían los tests. Hay que repetir con el IDE sin
 compilar, o correr `mvn verify` en una copia del repo.
+
+## Socios solo con BPS — 07/12/2026
+
+Los socios se registran e ingresan **solo con su número de BPS**. Se quitó la opción de registrarlos
+con cédula, que ningún socio había usado. La cédula de una persona física se puede seguir cargando
+en el campo RUT/Cédula, que es solo un dato fiscal.
+
+Controles, de afuera hacia adentro:
+
+| Capa | Qué hace | Prueba |
+|---|---|---|
+| DTO del alta | Lista blanca: 9 dígitos o más, solo números, puntos, guiones y espacios, hasta 30 caracteres. Una cédula (7 u 8 dígitos), letras, `;`, `<` o `>` dan 400. | `SocioCreateDTOValidationTest` |
+| Servicio | Normaliza a dígitos y vuelve a validar (400). Un BPS repetido da 409. El correo de credenciales muestra el BPS como usuario. | `SocioServiceCoverageTest` |
+| Ingreso | El socio se busca solo por BPS. Una cédula u otro número da 401 con el mismo mensaje que una clave incorrecta. | `AuthServiceAccountTest` |
+| Base (V44) | `socio_requiere_bps_check`: un socio sin BPS no entra aunque se saltee la API. `usuario_sin_cedula_check`: la columna `cedula` no acepta datos. | `SocioSoloBpsMigrationDatabaseTest` (PostgreSQL) |
+| API completa | Alta válida, BPS repetido, cédula como BPS, formato anterior y alta sin datos. | CN-API-20 (`testing-caja-negra.md`) |
+
+V44 en producción:
+
+- Corre en el job `migrate` del pipeline, contra RDS, antes del deploy.
+- Si encuentra una cédula de ingreso cargada o un socio sin BPS, se detiene y se revierte entera.
+  El deploy no sigue y la base queda como estaba: hay que corregir esos usuarios y volver a correr el pipeline.
+- No borra la columna `cedula`: la deja vacía y bloqueada. Entre el job `migrate` y el arranque del
+  contenedor nuevo sigue corriendo la versión anterior, que la lee. Si se borrara, todos los ingresos
+  fallarían en ese intervalo, y si el deploy fallara no se podría volver a la imagen anterior.
+  Se borra en la versión siguiente (pendiente anotado en 2.2).
+
+Resultados en esta máquina, sin base de datos:
+
+- `mvn verify`: 646 pruebas, 0 fallos, 0 errores, 100 omitidas (las que necesitan PostgreSQL).
+  El paso de empaquetado no corrió en modo offline porque `plexus-archiver` no está en la caché
+  local de Maven. Es un problema de esta máquina; CI lo descarga.
+- JaCoCo sin PostgreSQL: 3945/4203 líneas (93,9%) y 1805/1892 ramas (95,4%). Todo lo que cambió
+  en este ajuste quedó cubierto. Las líneas sin cubrir son las que solo recorren las pruebas con
+  base (caja negra y suites `*DatabaseTest`), como el registro de postulantes. La cobertura con
+  todas las pruebas se mide en CI.
+- `SocioSoloBpsMigrationDatabaseTest` y CN-API-20 no se ejecutaron acá porque necesitan PostgreSQL.
+  Corren en el job `test` de CI. La prueba de migración usa BPS distintos de los socios de
+  demostración que carga V4 (111111111 y 123456789), para no chocar con su unicidad.
+- Corrección en las pruebas: cada una de las 7 clases de caja negra lleva ahora su propia condición
+  `@EnabledIfSystemProperty`. Antes, sin base de datos, `mvn test` daba 90 errores en lugar de
+  omitirlas. Detalle en `testing-caja-negra.md`.

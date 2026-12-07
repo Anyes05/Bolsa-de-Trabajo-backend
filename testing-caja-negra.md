@@ -27,6 +27,8 @@ código de estado, cuerpo de la respuesta y efectos observables por otras llamad
   - `BolsaDeEmpleoCajaNegraTest.java`
   - `CajaYDatosCajaNegraTest.java`
   - `PaginacionCajaNegraTest.java`
+  - `CuentaPostulanteCajaNegraTest.java`
+  - `ProcesosDeCajaCajaNegraTest.java`: facturación de cuotas e importación del padrón (CN-API-34 y CN-API-35).
 
 ### Ejecución
 
@@ -39,7 +41,13 @@ mvn --batch-mode test -Dtest='*CajaNegraTest' "-DtestJdbcUrl=..."
 ```
 
 Sin `-DtestJdbcUrl` estas pruebas se omiten, como el resto de pruebas con base de datos.
-En CI corren automáticamente, porque el job `test` ya levanta `postgres:16`.
+En CI corren automáticamente, porque el job `test` ya levanta `postgres:17`.
+
+Cada clase de prueba lleva su propia condición `@EnabledIfSystemProperty(named = "testJdbcUrl", ...)`,
+porque JUnit no hereda esa anotación desde la clase base abstracta `ApiCajaNegraBase`. Hasta el
+07/12/2026 solo la tenía la clase base: sin `-DtestJdbcUrl`, `mvn test` intentaba levantar la
+aplicación sin base y daba 90 errores en lugar de omitir estas pruebas. En CI no se notaba,
+porque ahí siempre se pasa la propiedad.
 
 Particularidades de Windows:
 
@@ -51,6 +59,12 @@ Particularidades de Windows:
 **87 casos ejecutados, 87 aprobados**, todos en la ejecución completa de `mvn verify`:
 635 tests en total, 0 fallos y 1 omitido a propósito (el reset destructivo). Cobertura del
 backend con todas las pruebas: 100% de líneas (4061/4061) y de ramas (1815/1815).
+
+**07/12/2026:** CN-API-20 se reescribió porque ahora los socios se registran solo con BPS (ver la
+tabla). Todavía no se ejecutó contra PostgreSQL: se ejecuta en el job `test` de CI. Se revisó a mano
+contra el código: la respuesta del alta trae `bps` y `passwordProvisional`, y una cédula de 8 números
+no llega al mínimo de 9 dígitos del BPS. Sin base de datos, `mvn test` dio 646 pruebas, 0 fallos,
+0 errores y 100 omitidas (las que necesitan PostgreSQL).
 
 ## Casos de prueba
 
@@ -142,7 +156,7 @@ Resultado esperado:
 |---|---|---|---|---|
 | CN-API-18 | VL, PE | Monto del cobro: −1 / 0 / 0,01 / 150,50 / 1,005 | 400 / 400 / 2xx / 2xx / 400 (más de 2 decimales) | ✅ |
 | CN-API-19 | PE inválidas | Cobro sin método de pago; cobro a un socio inexistente | 400; 404 | ✅ |
-| CN-API-20 | PE | Alta de socio válida; identificador repetido; sin datos obligatorios | 201, con una clave provisional de 12 caracteres o más que no contiene la cédula; 409; 400 | ✅ |
+| CN-API-20 | PE, VL | Alta de socio con un BPS válido de 9 números; el mismo BPS otra vez; una cédula de 8 números enviada como BPS; el formato anterior (`tipoIdentificador` CEDULA + `identificador`, sin `bps`); sin datos | 201, devuelve ese BPS y una clave provisional de 12 caracteres o más que no contiene el BPS; 409; 400 con un mensaje sobre el BPS; 400; 400 | Pendiente de CI (07/12/2026) |
 | CN-API-21 | PE | Datos personales válidos; cada campo obligatorio vacío; cédula de otro postulante | 200; 400 en cada campo; 409 (nunca 500) | ✅ |
 
 ### Listados paginados (búsqueda, filtros y paginación en el servidor) — `PaginacionCajaNegraTest`
