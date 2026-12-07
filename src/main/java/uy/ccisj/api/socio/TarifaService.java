@@ -2,6 +2,7 @@ package uy.ccisj.api.socio;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,16 +19,19 @@ public class TarifaService {
     private final CuotaRepository cuotaRepository;
     private final SocioRepository socioRepository;
     private final CajaService cajaService;
+    private final SocioSubscriptionHistory subscriptionHistory;
 
     public TarifaService(
             TarifaRepository tarifaRepository,
             CuotaRepository cuotaRepository,
             SocioRepository socioRepository,
-            CajaService cajaService) {
+            CajaService cajaService,
+            SocioSubscriptionHistory subscriptionHistory) {
         this.tarifaRepository = tarifaRepository;
         this.cuotaRepository = cuotaRepository;
         this.socioRepository = socioRepository;
         this.cajaService = cajaService;
+        this.subscriptionHistory = subscriptionHistory;
     }
 
     @Transactional(readOnly = true)
@@ -61,20 +65,34 @@ public class TarifaService {
         List<Socio> sociosActivos = socioRepository.findAllByOrderByRazonSocialAsc().stream()
                 .filter(socio -> socio.getEstadoMorosidad() != EstadoMorosidad.INACTIVO)
                 .toList();
-        List<Cuota> cuotasNuevas = sociosActivos.stream()
+        // Solo se cobra el mes a quien ya era socio activo al cierre: ni los meses anteriores a la
+        // fecha de alta ni los meses de baja anteriores a un reingreso (CS9: sin cuotas retroactivas).
+        // La corrida diaria vuelve a facturar el mes anterior, así que sin este filtro un alta o un
+        // reingreso de hoy recibiría la cuota de un mes en el que no era socio activo.
+        LocalDate cierre = periodo.plusMonths(1).minusDays(1);
+        Map<Long, LocalDate> reingresos = subscriptionHistory.lastReentries();
+        List<Socio> sociosDelPeriodo = sociosActivos.stream()
+                .filter(socio -> vigenteAlCierre(socio, reingresos.get(socio.getId()), cierre))
+                .toList();
+        List<Cuota> cuotasNuevas = sociosDelPeriodo.stream()
                 .filter(socio -> !cuotaRepository.existsBySocioIdAndPeriodo(socio.getId(), periodo))
                 .map(socio -> crearCuota(socio, tarifa, periodo))
                 .toList();
 
         cuotaRepository.saveAll(cuotasNuevas);
         cuotaRepository.flush();
-        sociosActivos.forEach(socio -> {
-            cajaService.generarReintegros(socio, periodo);
-            cajaService.actualizarMorosidad(socio);
-        });
+        // Los reintegros siguen la misma regla que la cuota; la morosidad se recalcula a todos los activos.
+        sociosDelPeriodo.forEach(socio -> cajaService.generarReintegros(socio, periodo));
+        sociosActivos.forEach(cajaService::actualizarMorosidad);
 
-        return new FacturacionGeneradaDTO(periodo, tarifa.getId(), sociosActivos.size(), cuotasNuevas.size(),
-                sociosActivos.size() - cuotasNuevas.size());
+        return new FacturacionGeneradaDTO(periodo, tarifa.getId(), sociosDelPeriodo.size(), cuotasNuevas.size(),
+                sociosDelPeriodo.size() - cuotasNuevas.size());
+    }
+
+    /** La suscripción vigente (fecha de alta o último reingreso) empezó a más tardar el último día del período. */
+    private static boolean vigenteAlCierre(Socio socio, LocalDate ultimoReingreso, LocalDate cierre) {
+        return !socio.getFechaAlta().isAfter(cierre)
+                && (ultimoReingreso == null || !ultimoReingreso.isAfter(cierre));
     }
 
     private Cuota crearCuota(Socio socio, Tarifa tarifa, LocalDate periodo) {

@@ -24,7 +24,8 @@ class TarifaServiceCoverageTest {
     private final CuotaRepository cuotas = mock(CuotaRepository.class);
     private final SocioRepository socios = mock(SocioRepository.class);
     private final CajaService caja = mock(CajaService.class);
-    private final TarifaService service = new TarifaService(tarifas, cuotas, socios, caja);
+    private final SocioSubscriptionHistory historial = mock(SocioSubscriptionHistory.class);
+    private final TarifaService service = new TarifaService(tarifas, cuotas, socios, caja, historial);
 
     private static Tarifa tarifa(long id, int anio) {
         Tarifa tarifa = new Tarifa(anio, new BigDecimal("500"), 10);
@@ -36,6 +37,8 @@ class TarifaServiceCoverageTest {
         Socio socio = new Socio(null, "Socio " + id);
         ReflectionTestUtils.setField(socio, "id", id);
         socio.setEstadoMorosidad(estado);
+        // Socio desde antes de los períodos facturados (la fecha de alta por defecto es hoy).
+        socio.setFechaAlta(LocalDate.of(2020, 1, 1));
         return socio;
     }
 

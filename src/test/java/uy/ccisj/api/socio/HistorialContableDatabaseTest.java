@@ -87,7 +87,7 @@ class HistorialContableDatabaseTest {
                 repos.getRepository(PagoRepository.class), repos.getRepository(ReintegroRepository.class),
                 repos.getRepository(ReintegroProgramadoRepository.class), em);
         tarifas = new TarifaService(repos.getRepository(TarifaRepository.class), repos.getRepository(CuotaRepository.class),
-                repos.getRepository(SocioRepository.class), caja);
+                repos.getRepository(SocioRepository.class), caja, new SocioSubscriptionHistory(jdbc));
         tx = new TransactionTemplate(new JpaTransactionManager(emf));
         socioId = crearSocio();
         SecurityContextHolder.clearContext();

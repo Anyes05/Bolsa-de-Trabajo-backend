@@ -137,7 +137,7 @@ Estados:
 | RF-01 | Implementado | CRUD con baja lógica, campos del socio, fechas y directivo. El socio se registra **solo con su número de BPS** (9 dígitos o más), que también es su usuario de ingreso. Desde V44 (07/12/2026) no hay alta ni ingreso de socios con cédula: la cédula de una persona física va en el campo RUT/Cédula, que es solo un dato fiscal. Los socios que se habían dado de alta con cédula pasan a BPS provisional hasta que el admin cargue el real. Probar BPS válido y con puntos o guiones; menos de 9 dígitos, una cédula enviada como BPS, letras o símbolos (400); BPS repetido (409). | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [SocioCreateDTO](src/main/java/uy/ccisj/api/socio/dto/SocioCreateDTO.java), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [SocioCreateDTOValidationTest](src/test/java/uy/ccisj/api/socio/dto/SocioCreateDTOValidationTest.java). |
 | RF-02 | Parcial | Existen monto, medio, cobros y reintegros puntuales/recurrentes. La fecha del cobro se asigna con `LocalDate.now()`; no existe elección manual de fecha en el DTO. No planificar un selector de fecha de pago como función disponible. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [RegistrarCobroDTO](src/main/java/uy/ccisj/api/socio/dto/RegistrarCobroDTO.java). |
 | RF-03 | Parcial / semántica divergente | Hay filtros y colores. “Con deuda” usa saldo positivo; “Al día” usa ausencia de deuda vencida y puede tener cargos aún no vencidos, por lo que no equivale siempre a cuenta saldada. Probar esa diferencia y resolver la redacción del RF. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [SaldoCuenta](src/main/java/uy/ccisj/api/socio/SaldoCuenta.java), frontend `src/utils/cajaFilters.ts`. |
-| RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java). |
+| RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. Desde el 07/12/2026 la emisión de un mes solo incluye a los socios activos al cierre de ese mes: no cobra meses anteriores a la fecha de alta ni meses de baja anteriores a un reingreso (sección del 07/12/2026 al final). | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java), [SocioSubscriptionHistory](src/main/java/uy/ccisj/api/socio/SocioSubscriptionHistory.java). |
 | RF-05 | Historial append-only implementado; correcciones de pagos pendientes de política de conciliación | V40 conserva snapshots de cuotas, pagos y reintegros; triggers bloquean UPDATE/DELETE/TRUNCATE del historial y cambios de importes/borrado de emitidos. Se permiten estados de cobro y configuración de timbre legítimos, sin duplicar asientos. Cada asiento guarda autor, fecha y motivo. No se afirma invulnerabilidad ante propietario/superusuario que deshabilite controles. | [HistorialContableService](src/main/java/uy/ccisj/api/socio/HistorialContableService.java), [V40](src/main/resources/db/migration/V40__immutable_accounting_history.sql), [V41](src/main/resources/db/migration/V41__remove_cuota_annulment.sql), [pruebas PostgreSQL](src/test/java/uy/ccisj/api/socio/HistorialContableDatabaseTest.java). |
 | RF-06 | Parcial | Importa `.xls`/`.xlsx`, no CSV. Exporta padrón completo y Caja con selección/estados/fechas propios del modal. El modal reinicia sus filtros al abrir: no hereda automáticamente el filtro activo del listado. Probar lo existente y registrar ambas diferencias. | [SocioImportService](src/main/java/uy/ccisj/api/socio/importacion/SocioImportService.java), frontend `AdminDashboardView.vue`, `sociosExcelService.ts`, `cajaExcelService.ts`. |
 | RF-07 | Implementado | Alta, edición y baja/reactivación lógica de rubros; duplicados y permisos ADMIN. | [RubroAdminService](src/main/java/uy/ccisj/api/catalogo/RubroAdminService.java). |
@@ -198,6 +198,7 @@ Decisiones pendientes antes de fijar resultados esperados:
 - [ ] Acordar si “Al día” significa saldo cero o ausencia de deuda vencida, y si Bolsa se restringe a no morosos.
 - [x] BPS/cédula: resuelto el 07/12/2026. Los socios se registran e ingresan solo con BPS (V44). En producción había al menos un socio dado de alta con cédula: V44 lo pasa a BPS provisional y el admin tiene que cargarle el BPS real y habilitarle el acceso desde Gestión de socios.
 - [ ] En la versión siguiente a la que lleva V44 a producción: agregar una migración con `ALTER TABLE usuarios DROP COLUMN cedula;`. V44 la deja vacía y bloqueada, sin borrarla, porque el job `migrate` corre antes de cambiar el contenedor y la versión anterior todavía la lee (ver la sección del 07/12/2026).
+- [ ] Correr en producción la consulta de cuotas emitidas antes del alta o en meses de baja (sección del 07/12/2026) y decidir qué hacer con las que aparezcan: no hay anulación de cuotas (V41).
 - [ ] Aclarar el modelo de hasta cuatro rubros por perfil frente al texto original.
 - [ ] Acordar filtros propios del modal Excel frente a heredar los del listado y directorio de activos frente a todos los socios.
 - [ ] Resolver las brechas de RF-18 y RNF-03/RNF-06 sin declararlas probadas por otras funciones.
@@ -538,3 +539,74 @@ Resultados en esta máquina, sin base de datos:
 - Corrección en las pruebas: cada una de las 7 clases de caja negra lleva ahora su propia condición
   `@EnabledIfSystemProperty`. Antes, sin base de datos, `mvn test` daba 90 errores en lugar de
   omitirlas. Detalle en `testing-caja-negra.md`.
+
+## Facturación sin cuotas anteriores al alta ni de meses de baja — 07/12/2026
+
+Hallazgo de la prueba local de punta a punta del apartado de admin (07/12/2026). La facturación
+corre todos los días y cobra el mes anterior a cada socio activo que todavía no tiene esa cuota
+(CS32a), para recuperarse si el servidor estuvo apagado el día 1. Por eso:
+
+- Un socio dado de alta hoy recibía la cuota del mes anterior, cuando todavía no era socio.
+- Un socio que reingresaba hoy recibía la cuota del mes anterior, en el que estaba de baja. Esto
+  contradice CS9 ("no emite cuotas retroactivas").
+
+**Regla nueva (decisión del equipo, 07/12/2026):** la facturación de un mes incluye a un socio solo si
+su fecha de alta y su último reingreso son, a más tardar, el último día de ese mes. El mes del alta y
+el del reingreso se cobran; el de la baja sigue sin cobrarse, como antes. Los reintegros del mes
+siguen la misma regla, y la morosidad se sigue recalculando a todos los socios activos. La regla está
+en `TarifaService.generarFacturacion`, que usan la tarea diaria y el endpoint del admin
+(`POST /admin/tarifas/facturacion`). En la respuesta, `sociosActivos` cuenta solo a los socios de ese mes.
+
+Se usa la fecha del último reingreso, y no el estado del socio al cierre según las bajas del
+historial, porque algunas bajas no tienen la fecha real: la importación del padrón registra la baja
+de un socio inactivo con la fecha de la importación. Consecuencia: si alguna vez se factura a mano un
+mes viejo, no se le cobra a quien tuvo una baja y un reingreso después de ese mes, aunque ese mes
+estuviera activo.
+
+| Capa | Qué hace | Prueba |
+|---|---|---|
+| Servicio | Filtra por fecha de alta y último reingreso antes de crear cuotas y reintegros. | `TarifaServiceTest`: alta el último día del mes y alta al mes siguiente; reingreso en el mes, al mes siguiente y uno viejo |
+| Consulta | `SocioSubscriptionHistory.lastReentries` trae el último reingreso de cada socio en una sola consulta. | `SocioSubscriptionDatabaseTest` (PostgreSQL) |
+| Recorrido real | Baja en septiembre, reingreso y alta el 11/11, y un socio importado como inactivo que reingresa. La corrida de octubre no les cobra; la de noviembre sí. | `SocioSubscriptionDatabaseTest.billingSkipsMonthsBeforeAltaAndWhileInactiveBeforeReentry` |
+| API completa | Socio antiguo, alta de hoy y reingreso de hoy, con dos corridas del mes anterior. | CN-API-36 (`testing-caja-negra.md`) |
+
+Resultados en esta máquina, con PostgreSQL 17 embebido en el puerto 55432:
+
+- `mvn test` con `-DtestJdbcUrl`: 708 pruebas, 0 fallos, 0 errores y 1 omitida a propósito (el
+  reset destructivo). Incluye las 91 de caja negra.
+- Las pruebas nuevas detectan el error: con el filtro desactivado fallan las tres y el resto pasa.
+  `TarifaServiceTest` da 6 cuotas en lugar de 4, `SocioSubscriptionDatabaseTest` encuentra la cuota
+  de octubre del socio que reingresó en noviembre, y CN-API-36 falla.
+- La prueba de punta a punta del admin, repetida sobre una base nueva, dio 116 verificaciones y 111
+  correctas. Las dos fallas de facturación quedaron resueltas. Las 5 que siguen son otras, ya
+  informadas y fuera de este cambio: comunicados a postulantes y a "todos", historial de comunicados
+  sin destinatarios, facturar el mes en curso antes de que termine, y rubros que solo cambian un tilde.
+
+Cuotas ya emitidas: las cuotas no se pueden anular (V40/V41), así que las que se hayan emitido mal en
+producción antes de este cambio siguen ahí. Esta consulta, de solo lectura, las encuentra. Las
+reemisiones posteriores a un reingreso se reconocen por la fecha de emisión del historial contable:
+V40 (historial contable) y V35 (reingresos) llegaron juntas el 11/11/2026, así que todo reingreso
+tiene sus emisiones posteriores registradas.
+
+```sql
+SELECT 'Mes anterior al alta' AS motivo, s.id AS socio_id, s.razon_social, s.fecha_alta AS fecha_referencia,
+       c.periodo, c.monto, c.estado
+FROM cuotas c
+JOIN socios s ON s.id = c.socio_id
+WHERE c.periodo < date_trunc('month', s.fecha_alta)::date
+UNION ALL
+SELECT 'Mes anterior a un reingreso, emitida después', s.id, s.razon_social, r.fecha,
+       c.periodo, c.monto, c.estado
+FROM cuotas c
+JOIN socios s ON s.id = c.socio_id
+JOIN historial_contable h ON h.entidad = 'CUOTA' AND h.entidad_id = c.id AND h.tipo = 'EMISION'
+JOIN socio_historial_suscripcion r ON r.socio_id = c.socio_id AND r.tipo = 'REINGRESO'
+WHERE c.periodo < date_trunc('month', r.fecha)::date
+  AND (h.registrado_en AT TIME ZONE 'America/Montevideo')::date >= r.fecha
+ORDER BY 3, 5;
+```
+
+Se probó en local sobre la base de la prueba de punta a punta. Con el arreglo no devuelve filas, y
+encuentra las dos cuotas que emitía el código anterior (simuladas: una de un alta de hoy y una de un
+reingreso de hoy). Qué hacer con las que aparezcan en producción queda pendiente de la política de
+conciliación (RF-05).

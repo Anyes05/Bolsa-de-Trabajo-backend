@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.poi.ss.usermodel.Row;
@@ -13,7 +16,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** CN-API-34 y CN-API-35: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
+/** CN-API-34 a CN-API-36: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
 @DisplayName("Caja negra API — facturación e importación del padrón")
 // La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
 @EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
@@ -43,6 +46,51 @@ class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
         assertThat(segunda.status()).isEqualTo(201);
         assertThat(segunda.cuerpo().get("cuotasGeneradas").asInt()).isZero();
         assertThat(segunda.cuerpo().get("cuotasExistentes").asInt()).isEqualTo(activos);
+    }
+
+    @Test
+    @DisplayName("CN-API-36 La facturación del mes anterior no cobra a un socio dado de alta o reactivado este mes")
+    void facturacionNoCobraMesesAnterioresAlAltaNiAlReingreso() {
+        String admin = tokenAdmin();
+        LocalDate hoy = LocalDate.now(ZoneId.of("America/Montevideo"));
+        LocalDate mesAnterior = hoy.withDayOfMonth(1).minusMonths(1);
+        // Si otra prueba ya facturó ese año, la tarifa existe con cuotas: el cambio da 409 y la tarifa sirve igual.
+        Map<String, Object> tarifa = Map.of("anio", mesAnterior.getYear(), "montoBase", 500, "diaVencimiento", 10);
+        assertThat(enviar("PUT", "/admin/tarifas", tarifa, admin).status()).isIn(200, 409);
+        long antiguo = socioConAlta(admin, "2025-05-01");
+        long nuevo = socioConAlta(admin, null); // sin fecha: el alta queda con la de hoy
+        long reactivado = socioConAlta(admin, "2025-05-01");
+        Map<String, Object> periodo = Map.of("periodo", mesAnterior.toString());
+
+        // Transición de estados: baja → corrida del día 1 (no le cobra) → reingreso hoy → la corrida diaria repite el mes.
+        assertThat(enviar("DELETE", "/admin/socios/" + reactivado, null, admin).status()).isIn(200, 204);
+        assertThat(enviar("POST", "/admin/tarifas/facturacion", periodo, admin).status()).isEqualTo(201);
+        assertThat(enviar("POST", "/admin/socios/" + reactivado + "/activar", Map.of("fecha", hoy.toString()), admin)
+                .status()).isEqualTo(200);
+        assertThat(enviar("POST", "/admin/tarifas/facturacion", periodo, admin).status()).isEqualTo(201);
+
+        assertThat(periodosConCuota(admin, antiguo)).containsExactly(mesAnterior.toString());
+        assertThat(periodosConCuota(admin, nuevo)).isEmpty();
+        assertThat(periodosConCuota(admin, reactivado)).isEmpty();
+    }
+
+    private long socioConAlta(String admin, String fechaAlta) {
+        Map<String, Object> socio = socioValido(admin, bpsUnico());
+        if (fechaAlta != null) socio.put("fechaAlta", fechaAlta);
+        Respuesta alta = enviar("POST", "/admin/socios", socio, admin);
+        assertThat(alta.status()).isEqualTo(201);
+        return alta.cuerpo().get("id").asLong();
+    }
+
+    /** Períodos de las cuotas del socio, leídos del historial de caja que ve el admin. */
+    private List<String> periodosConCuota(String admin, long socioId) {
+        Respuesta historial = enviar("GET", "/admin/caja/socios/" + socioId + "/historial", null, admin);
+        assertThat(historial.status()).isEqualTo(200);
+        List<String> periodos = new ArrayList<>();
+        historial.cuerpo().get("movimientos").forEach(movimiento -> {
+            if ("CUOTA".equals(movimiento.get("tipo").asText())) periodos.add(movimiento.get("fecha").asText());
+        });
+        return periodos;
     }
 
     @Test

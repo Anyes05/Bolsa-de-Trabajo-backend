@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import uy.ccisj.api.domain.EstadoMorosidad;
 import uy.ccisj.api.catalogo.RubroEmpleoRepository;
+import uy.ccisj.api.socio.dto.GenerarFacturacionDTO;
 import uy.ccisj.api.socio.dto.SocioUpdateDTO;
 import uy.ccisj.api.user.UserRepository;
 
@@ -34,6 +35,7 @@ class SocioSubscriptionDatabaseTest {
     private static LocalContainerEntityManagerFactoryBean factory;
     private SocioSubscriptionHistory history;
     private SocioService service;
+    private TarifaService tarifas;
     private TransactionTemplate tx;
     private CajaService caja;
     private Long socioId;
@@ -73,6 +75,8 @@ class SocioSubscriptionDatabaseTest {
                 repos.getRepository(DireccionRepository.class),
                 repos.getRepository(RubroEmpleoRepository.class),
                 null, caja, null, "http://example.test", history);
+        tarifas = new TarifaService(repos.getRepository(TarifaRepository.class), repos.getRepository(CuotaRepository.class),
+                repos.getRepository(SocioRepository.class), caja, history);
         tx = new TransactionTemplate(new JpaTransactionManager(emf));
         String key = java.util.UUID.randomUUID().toString().substring(0, 24);
         Long user = jdbc.queryForObject("INSERT INTO usuarios (email, password_hash, rol, bps) VALUES (?, 'test', 'SOCIO', ?) RETURNING id",
@@ -153,6 +157,55 @@ class SocioSubscriptionDatabaseTest {
         assertFalse(inTx(() -> service.getSocioById(socioId)).activo());
         assertEquals(2, history.list(socioId).size(), "El reingreso y el estado deben revertirse juntos");
         assertEquals(EstadoMorosidad.INACTIVO, inTx(() -> service.getSocioById(socioId)).estadoMorosidad());
+    }
+
+    @Test
+    void billingSkipsMonthsBeforeAltaAndWhileInactiveBeforeReentry() {
+        // La corrida diaria vuelve a facturar el mes anterior: no debe cobrárselo a quien se dio de alta
+        // o reingresó después del cierre de ese mes (fallas de la prueba de admin del 2026-12-07).
+        jdbc.update("INSERT INTO tarifas (anio, monto_base, dia_vencimiento) VALUES (2026, 1500, 10) ON CONFLICT (anio) DO NOTHING");
+        LocalDate octubre = LocalDate.of(2026, 10, 1);
+        LocalDate noviembre = LocalDate.of(2026, 11, 1);
+        doReturn(LocalDate.of(2026, 9, 10)).when(history).today();
+        inTx(() -> service.deactivateSocio(socioId));
+        facturar(octubre); // corrida del 1/11: el socio está de baja
+        doReturn(TODAY).when(history).today();
+        inTx(() -> service.activateSocio(socioId, TODAY));
+        Long nuevo = socio("2026-11-11", true);
+        Long antiguo = socio("2020-01-01", true);
+        // Socio importado como inactivo: la baja queda con la fecha de la importación aunque venía de antes.
+        Long importado = socio("2015-03-01", false);
+        history.record(importado, "ALTA", LocalDate.of(2015, 3, 1));
+        history.record(importado, "BAJA", TODAY);
+        inTx(() -> service.activateSocio(importado, TODAY));
+
+        facturar(octubre); // corrida diaria del 12/11
+        assertEquals(List.of(), periodos(socioId), "Reingresó en noviembre: octubre no se cobra");
+        assertEquals(List.of(), periodos(nuevo), "Alta en noviembre: octubre no se cobra");
+        assertEquals(List.of(), periodos(importado), "Reingresó en noviembre: octubre no se cobra");
+        assertEquals(List.of(octubre), periodos(antiguo));
+
+        facturar(noviembre); // corrida del 1/12: el mes del alta y el del reingreso sí se cobran
+        assertEquals(List.of(noviembre), periodos(socioId));
+        assertEquals(List.of(noviembre), periodos(nuevo));
+        assertEquals(List.of(noviembre), periodos(importado));
+        assertEquals(List.of(octubre, noviembre), periodos(antiguo));
+    }
+
+    private Long socio(String fechaAlta, boolean activo) {
+        String key = java.util.UUID.randomUUID().toString().substring(0, 24);
+        Long user = jdbc.queryForObject("INSERT INTO usuarios (email, password_hash, rol, bps, activo) VALUES (?, 'test', 'SOCIO', ?, ?) RETURNING id",
+                Long.class, key + "@example.test", key, activo);
+        return jdbc.queryForObject("INSERT INTO socios (usuario_id, razon_social, fecha_alta, estado_morosidad) VALUES (?, 'Facturación', ?::date, ?) RETURNING id",
+                Long.class, user, fechaAlta, activo ? "AL_DIA" : "INACTIVO");
+    }
+
+    private void facturar(LocalDate periodo) {
+        tx.executeWithoutResult(s -> tarifas.generarFacturacion(new GenerarFacturacionDTO(periodo)));
+    }
+
+    private List<LocalDate> periodos(Long id) {
+        return jdbc.queryForList("SELECT periodo FROM cuotas WHERE socio_id = ? ORDER BY periodo", LocalDate.class, id);
     }
 
     private <T> T inTx(Supplier<T> operation) {

@@ -3,16 +3,20 @@ package uy.ccisj.api.socio;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import uy.ccisj.api.domain.EstadoMorosidad;
@@ -24,11 +28,12 @@ class TarifaServiceTest {
     private final CuotaRepository cuotas = mock(CuotaRepository.class);
     private final SocioRepository socios = mock(SocioRepository.class);
     private final CajaService caja = mock(CajaService.class);
+    private final SocioSubscriptionHistory historial = mock(SocioSubscriptionHistory.class);
     private TarifaService service;
 
     @BeforeEach
     void setUp() {
-        service = new TarifaService(tarifas, cuotas, socios, caja);
+        service = new TarifaService(tarifas, cuotas, socios, caja, historial);
     }
 
     @Test
@@ -100,10 +105,49 @@ class TarifaServiceTest {
         verify(caja).actualizarMorosidad(existente);
     }
 
+    @Test
+    void soloFacturaElMesSiElAltaYElUltimoReingresoSonHastaElCierre() {
+        // Regla del CCISJ y CS9 (sin cuotas retroactivas): no se cobra un mes anterior a la fecha de alta
+        // ni un mes en que el socio estaba de baja antes de reingresar. El mes del alta o del reingreso sí.
+        LocalDate period = LocalDate.of(2026, 11, 1);
+        when(tarifas.findByAnio(2026)).thenReturn(Optional.of(new Tarifa(2026, new BigDecimal("1500.00"), 10)));
+        Socio antiguo = socio(1L, EstadoMorosidad.AL_DIA);
+        Socio altaUltimoDia = socio(2L, EstadoMorosidad.AL_DIA, LocalDate.of(2026, 11, 30));
+        Socio altaMesSiguiente = socio(3L, EstadoMorosidad.AL_DIA, LocalDate.of(2026, 12, 1));
+        Socio reingresoEnElMes = socio(4L, EstadoMorosidad.AL_DIA);
+        Socio reingresoMesSiguiente = socio(5L, EstadoMorosidad.MOROSO);
+        Socio reingresoViejo = socio(6L, EstadoMorosidad.AL_DIA);
+        when(socios.findAllByOrderByRazonSocialAsc()).thenReturn(List.of(antiguo, altaUltimoDia, altaMesSiguiente,
+                reingresoEnElMes, reingresoMesSiguiente, reingresoViejo));
+        when(historial.lastReentries()).thenReturn(Map.of(4L, LocalDate.of(2026, 11, 20),
+                5L, LocalDate.of(2026, 12, 7), 6L, LocalDate.of(2025, 3, 10)));
+
+        var result = service.generarFacturacion(new GenerarFacturacionDTO(period));
+
+        assertEquals(4, result.sociosActivos());
+        assertEquals(4, result.cuotasGeneradas());
+        assertEquals(0, result.cuotasExistentes());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Cuota>> guardadas = ArgumentCaptor.forClass(List.class);
+        verify(cuotas).saveAll(guardadas.capture());
+        assertEquals(List.of(1L, 2L, 4L, 6L), guardadas.getValue().stream().map(c -> c.getSocio().getId()).toList());
+        // Los reintegros del mes siguen la misma regla; la morosidad se recalcula a todos los activos.
+        verify(caja, never()).generarReintegros(eq(altaMesSiguiente), any());
+        verify(caja, never()).generarReintegros(eq(reingresoMesSiguiente), any());
+        verify(caja).generarReintegros(reingresoEnElMes, period);
+        verify(caja).actualizarMorosidad(altaMesSiguiente);
+        verify(caja).actualizarMorosidad(reingresoMesSiguiente);
+    }
+
     private Socio socio(Long id, EstadoMorosidad status) {
+        return socio(id, status, LocalDate.of(2020, 1, 1));
+    }
+
+    private Socio socio(Long id, EstadoMorosidad status, LocalDate fechaAlta) {
         Socio socio = mock(Socio.class);
         when(socio.getId()).thenReturn(id);
         when(socio.getEstadoMorosidad()).thenReturn(status);
+        when(socio.getFechaAlta()).thenReturn(fechaAlta);
         return socio;
     }
 

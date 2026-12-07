@@ -28,7 +28,7 @@ código de estado, cuerpo de la respuesta y efectos observables por otras llamad
   - `CajaYDatosCajaNegraTest.java`
   - `PaginacionCajaNegraTest.java`
   - `CuentaPostulanteCajaNegraTest.java`
-  - `ProcesosDeCajaCajaNegraTest.java`: facturación de cuotas e importación del padrón (CN-API-34 y CN-API-35).
+  - `ProcesosDeCajaCajaNegraTest.java`: facturación de cuotas e importación del padrón (CN-API-34 a CN-API-36).
 
 ### Ejecución
 
@@ -65,6 +65,11 @@ tabla). Todavía no se ejecutó contra PostgreSQL: se ejecuta en el job `test` d
 contra el código: la respuesta del alta trae `bps` y `passwordProvisional`, y una cédula de 8 números
 no llega al mínimo de 9 dígitos del BPS. Sin base de datos, `mvn test` dio 651 pruebas, 0 fallos,
 0 errores y 105 omitidas (las que necesitan PostgreSQL).
+
+**07/12/2026, facturación:** se agregó CN-API-36 por el hallazgo 4. Ejecución local completa contra
+PostgreSQL 17 (embebido, puerto 55432): **91 casos de caja negra, 91 aprobados**, CN-API-20 incluido.
+En total, `mvn test` dio 708 pruebas, 0 fallos y 1 omitida a propósito (el reset destructivo). Con la
+corrección desactivada a propósito, CN-API-36 falla: la prueba detecta el error.
 
 ## Casos de prueba
 
@@ -156,7 +161,7 @@ Resultado esperado:
 |---|---|---|---|---|
 | CN-API-18 | VL, PE | Monto del cobro: −1 / 0 / 0,01 / 150,50 / 1,005 | 400 / 400 / 2xx / 2xx / 400 (más de 2 decimales) | ✅ |
 | CN-API-19 | PE inválidas | Cobro sin método de pago; cobro a un socio inexistente | 400; 404 | ✅ |
-| CN-API-20 | PE, VL | Alta de socio con un BPS válido de 9 números; el mismo BPS otra vez; una cédula de 8 números enviada como BPS; el formato anterior (`tipoIdentificador` CEDULA + `identificador`, sin `bps`); sin datos | 201, devuelve ese BPS y una clave provisional de 12 caracteres o más que no contiene el BPS; 409; 400 con un mensaje sobre el BPS; 400; 400 | Pendiente de CI (07/12/2026) |
+| CN-API-20 | PE, VL | Alta de socio con un BPS válido de 9 números; el mismo BPS otra vez; una cédula de 8 números enviada como BPS; el formato anterior (`tipoIdentificador` CEDULA + `identificador`, sin `bps`); sin datos | 201, devuelve ese BPS y una clave provisional de 12 caracteres o más que no contiene el BPS; 409; 400 con un mensaje sobre el BPS; 400; 400 | ✅ (local, 07/12/2026) |
 | CN-API-21 | PE | Datos personales válidos; cada campo obligatorio vacío; cédula de otro postulante | 200; 400 en cada campo; 409 (nunca 500) | ✅ |
 
 ### Listados paginados (búsqueda, filtros y paginación en el servidor) — `PaginacionCajaNegraTest`
@@ -180,6 +185,14 @@ Resultado esperado:
 | CN-API-31 | PE | Registro de un postulante nuevo | Tiene 1 notificación de bienvenida, sin leer | ✅ |
 | CN-API-32 | PE | Verificación del paso 1 con datos libres, con un correo ya registrado (en mayúsculas) y con una cédula ya registrada escrita con puntos y guion; registro con esa cédula | Ambos libres; correo repetido; cédula repetida; 409 que explica que la cédula ya tiene cuenta | ✅ |
 | CN-API-33 | VL, PE inválidas | Cédula de 5 y de 9 números, o con una letra; teléfono de 7 números o con una letra | 400 con un mensaje claro sobre la cédula o el teléfono | ✅ |
+
+### Facturación e importación del padrón (RF-10 y RF-07 del informe) — `ProcesosDeCajaCajaNegraTest`
+
+| ID | Técnica | Entrada | Resultado esperado | Obtenido |
+|---|---|---|---|---|
+| CN-API-34 | TE | Facturar dos veces el mismo período, en un año propio de la prueba (2031) | 201 las dos veces. En la 1.ª, cuotas nuevas + existentes = socios activos; la 2.ª no crea ninguna | ✅ |
+| CN-API-35 | PE | Vista previa e importación de un Excel con una fila válida, una con el BPS repetido y una sin razón social; después, el mismo archivo otra vez | La vista previa no crea socios (1 importable, 1 duplicado, 1 error); la importación crea 1 y omite 2; repetirla no crea ninguno | ✅ |
+| CN-API-36 | TE, PE | Tres socios: uno con alta en 2025, uno dado de alta hoy y uno con alta en 2025 que se da de baja. Corre la facturación del mes anterior, el tercero reingresa hoy y la facturación del mes anterior corre otra vez | Las corridas dan 201. El socio de 2025 tiene la cuota del mes anterior; el dado de alta hoy y el que reingresó hoy no tienen ninguna (se lee en el historial de caja) | ✅ |
 
 ## Hallazgos
 
@@ -207,6 +220,17 @@ Resultado esperado:
    - **Qué pasa:** un socio que consulta las postulaciones de una oferta que no es suya recibe 200
      con una lista vacía, en lugar de 403 o 404.
    - **Impacto:** no filtra datos; el comportamiento queda documentado en CN-API-15.
+
+4. **La facturación cobraba el mes anterior a un alta o a un reingreso.** Estado: **corregido** (07/12/2026).
+   - **Qué pasaba:** la facturación corre todos los días y cobra el mes anterior a cada socio activo
+     que todavía no tiene esa cuota. Un socio dado de alta o reactivado hoy no la tenía, así que
+     recibía la cuota de un mes en el que todavía no era socio o estaba de baja. Contradice CS9
+     ("no emite cuotas retroactivas").
+   - **Dónde se encontró:** en la prueba local de punta a punta del apartado de admin, no en esta suite.
+   - **Corrección:** `TarifaService.generarFacturacion` cobra un mes solo a los socios cuya fecha de
+     alta y último reingreso son, a más tardar, el último día de ese mes. El mes del alta y el del
+     reingreso se cobran. Detalle y consulta para revisar producción en `testing.md` (sección del 07/12/2026).
+   - **Verificación:** CN-API-36 (caja negra), `TarifaServiceTest` y `SocioSubscriptionDatabaseTest`.
 
 Los errores 500 por campos vacíos y por cédula duplicada en los datos personales se encontraron y
 corrigieron antes de esta suite (ver `testing.md`). CN-API-21 verifica que no volvieron a aparecer.

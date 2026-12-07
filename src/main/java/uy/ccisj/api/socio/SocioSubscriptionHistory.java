@@ -3,7 +3,9 @@ package uy.ccisj.api.socio;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,6 +40,21 @@ public class SocioSubscriptionHistory {
 
     public void record(Long id, String type, LocalDate date) {
         jdbc.update("INSERT INTO socio_historial_suscripcion (socio_id, tipo, fecha) VALUES (?, ?, ?)", id, type, date);
+    }
+
+    /**
+     * Fecha del último reingreso de cada socio que tuvo alguno. Junto con la fecha de alta marca
+     * desde cuándo corre la suscripción vigente: la facturación no cobra los meses anteriores.
+     */
+    public Map<Long, LocalDate> lastReentries() {
+        Map<Long, LocalDate> reentries = new HashMap<>();
+        jdbc.query("""
+                SELECT socio_id, MAX(fecha) AS fecha FROM socio_historial_suscripcion
+                WHERE tipo = 'REINGRESO' GROUP BY socio_id
+                """, rs -> {
+            reentries.put(rs.getLong("socio_id"), rs.getObject("fecha", LocalDate.class));
+        });
+        return reentries;
     }
 
     public void validateReentry(Long id, LocalDate date) {
