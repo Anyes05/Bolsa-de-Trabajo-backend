@@ -134,7 +134,7 @@ Estados:
 
 | RF | Estado observado | Qué probar ahora / diferencia pendiente | Evidencia principal |
 |---|---|---|---|
-| RF-01 | Implementado | CRUD con baja lógica, campos del socio, fechas y directivo. El socio se registra **solo con su número de BPS** (9 dígitos o más), que también es su usuario de ingreso. Desde V44 (07/12/2026) no hay alta ni ingreso de socios con cédula: la cédula de una persona física va en el campo RUT/Cédula, que es solo un dato fiscal. Probar BPS válido y con puntos o guiones; menos de 9 dígitos, una cédula enviada como BPS, letras o símbolos (400); BPS repetido (409). | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [SocioCreateDTO](src/main/java/uy/ccisj/api/socio/dto/SocioCreateDTO.java), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [SocioCreateDTOValidationTest](src/test/java/uy/ccisj/api/socio/dto/SocioCreateDTOValidationTest.java). |
+| RF-01 | Implementado | CRUD con baja lógica, campos del socio, fechas y directivo. El socio se registra **solo con su número de BPS** (9 dígitos o más), que también es su usuario de ingreso. Desde V44 (07/12/2026) no hay alta ni ingreso de socios con cédula: la cédula de una persona física va en el campo RUT/Cédula, que es solo un dato fiscal. Los socios que se habían dado de alta con cédula pasan a BPS provisional hasta que el admin cargue el real. Probar BPS válido y con puntos o guiones; menos de 9 dígitos, una cédula enviada como BPS, letras o símbolos (400); BPS repetido (409). | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [SocioCreateDTO](src/main/java/uy/ccisj/api/socio/dto/SocioCreateDTO.java), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [SocioCreateDTOValidationTest](src/test/java/uy/ccisj/api/socio/dto/SocioCreateDTOValidationTest.java). |
 | RF-02 | Parcial | Existen monto, medio, cobros y reintegros puntuales/recurrentes. La fecha del cobro se asigna con `LocalDate.now()`; no existe elección manual de fecha en el DTO. No planificar un selector de fecha de pago como función disponible. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [RegistrarCobroDTO](src/main/java/uy/ccisj/api/socio/dto/RegistrarCobroDTO.java). |
 | RF-03 | Parcial / semántica divergente | Hay filtros y colores. “Con deuda” usa saldo positivo; “Al día” usa ausencia de deuda vencida y puede tener cargos aún no vencidos, por lo que no equivale siempre a cuenta saldada. Probar esa diferencia y resolver la redacción del RF. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [SaldoCuenta](src/main/java/uy/ccisj/api/socio/SaldoCuenta.java), frontend `src/utils/cajaFilters.ts`. |
 | RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java). |
@@ -165,7 +165,7 @@ Las referencias frontend de esta tabla corresponden al [repositorio frontend](ht
 
 | RNF | Estado observado | Alcance de testing real / brecha | Evidencia |
 |---|---|---|---|
-| RNF-01 | Implementado | IDs autogenerados y unicidad de BPS. V44 exige a todo usuario SOCIO un BPS no vacío (`socio_requiere_bps_check`) y deja la columna `usuarios.cedula` vacía y bloqueada (`usuario_sin_cedula_check`); se borra en la versión siguiente (ver 2.2). La migración se detiene y se revierte si encuentra una cédula cargada o un socio sin BPS, para no perder ni romper datos en silencio. Validar con PostgreSQL real: `SocioSoloBpsMigrationDatabaseTest`. | [V1](src/main/resources/db/migration/V1__initial_auth_schema.sql), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [User](src/main/java/uy/ccisj/api/user/User.java), [SocioSoloBpsMigrationDatabaseTest](src/test/java/uy/ccisj/api/user/SocioSoloBpsMigrationDatabaseTest.java). |
+| RNF-01 | Implementado | IDs autogenerados y unicidad de BPS. V44 exige a todo usuario SOCIO un BPS no vacío (`socio_requiere_bps_check`) y deja la columna `usuarios.cedula` vacía y bloqueada (`usuario_sin_cedula_check`); se borra en la versión siguiente (ver 2.2). Un socio dado de alta con cédula pasa a BPS provisional (`97` + id) con el ingreso bloqueado, como los de la carga masiva. Lo que no se puede resolver solo (cédula en alguien que no es socio, socio con cédula sin ficha, socio sin BPS ni cédula, BPS provisional ya ocupado) detiene y revierte la migración, para no perder ni romper datos en silencio. Validar con PostgreSQL real: `SocioSoloBpsMigrationDatabaseTest`. | [V1](src/main/resources/db/migration/V1__initial_auth_schema.sql), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [User](src/main/java/uy/ccisj/api/user/User.java), [SocioSoloBpsMigrationDatabaseTest](src/test/java/uy/ccisj/api/user/SocioSoloBpsMigrationDatabaseTest.java). |
 | RNF-02 | Implementado; responsive por verificar visualmente | Vue 3, Java 21/Spring Boot, REST/JPA/Hibernate/Flyway. Revisar build/migraciones y escritorio/móvil. | [pom.xml](pom.xml), [application.yml](src/main/resources/application.yml), frontend `package.json`, `src/assets/css/app.css`. |
 | RNF-03 | Parcial | Spring Security, BCrypt, JWT y Google con validación de ID token existen. No se usa un flujo configurado de Spring `oauth2Login`; probar la implementación Google real. No se encontraron SAST/DAST en los workflows ni páginas/registro de aceptación de términos/privacidad. HTTPS forzado y política TLS no quedan demostrados por el repo: Nginx del contenedor escucha HTTP 80; un proxy externo podría terminar TLS. Verificar despliegue con autorización. No certificar la Ley 18.331 solo con pruebas técnicas. | [SecurityConfig](src/main/java/uy/ccisj/api/auth/SecurityConfig.java), [GoogleTokenVerifier](src/main/java/uy/ccisj/api/auth/GoogleTokenVerifier.java), [pom.xml](pom.xml), [workflow backend](.github/workflows/ci-cd.yml); frontend `nginx.conf`, workflows y rutas. |
 | RNF-04 | Integración/configuración existente; despliegue por verificar | Docker, GitHub Actions, despliegue EC2/ECR, referencia a RDS y servicio S3 presentes. La salud, permisos y configuración actual de AWS requieren evidencia del entorno. Frontend test y deploy son workflows separados: no hay dependencia explícita del deploy sobre el resultado del workflow test. | [Dockerfile](Dockerfile), [workflow backend](.github/workflows/ci-cd.yml), [S3StorageService](src/main/java/uy/ccisj/api/storage/S3StorageService.java); frontend `Dockerfile`, `.github/workflows/deploy-ecr.yml`, `.github/workflows/test.yml`. |
@@ -196,7 +196,7 @@ Decisiones pendientes antes de fijar resultados esperados:
 
 - [ ] Ratificar la exclusión de recargos y documentar el modelo real de cuota anual parametrizada con emisión mensual.
 - [ ] Acordar si “Al día” significa saldo cero o ausencia de deuda vencida, y si Bolsa se restringe a no morosos.
-- [x] BPS/cédula: resuelto el 07/12/2026. Los socios se registran e ingresan solo con BPS (V44); ningún socio se había registrado con cédula.
+- [x] BPS/cédula: resuelto el 07/12/2026. Los socios se registran e ingresan solo con BPS (V44). En producción había al menos un socio dado de alta con cédula: V44 lo pasa a BPS provisional y el admin tiene que cargarle el BPS real y habilitarle el acceso desde Gestión de socios.
 - [ ] En la versión siguiente a la que lleva V44 a producción: agregar una migración con `ALTER TABLE usuarios DROP COLUMN cedula;`. V44 la deja vacía y bloqueada, sin borrarla, porque el job `migrate` corre antes de cambiar el contenedor y la versión anterior todavía la lee (ver la sección del 07/12/2026).
 - [ ] Aclarar el modelo de hasta cuatro rubros por perfil frente al texto original.
 - [ ] Acordar filtros propios del modal Excel frente a heredar los del listado y directorio de activos frente a todos los socios.
@@ -487,8 +487,8 @@ compilar, o correr `mvn verify` en una copia del repo.
 ## Socios solo con BPS — 07/12/2026
 
 Los socios se registran e ingresan **solo con su número de BPS**. Se quitó la opción de registrarlos
-con cédula, que ningún socio había usado. La cédula de una persona física se puede seguir cargando
-en el campo RUT/Cédula, que es solo un dato fiscal.
+con cédula. La cédula de una persona física se puede seguir cargando en el campo RUT/Cédula, que es
+solo un dato fiscal.
 
 Controles, de afuera hacia adentro:
 
@@ -503,8 +503,18 @@ Controles, de afuera hacia adentro:
 V44 en producción:
 
 - Corre en el job `migrate` del pipeline, contra RDS, antes del deploy.
-- Si encuentra una cédula de ingreso cargada o un socio sin BPS, se detiene y se revierte entera.
-  El deploy no sigue y la base queda como estaba: hay que corregir esos usuarios y volver a correr el pipeline.
+- **Primer intento (07/12/2026):** la primera versión de V44 se detenía ante cualquier cédula de
+  ingreso, y en producción frenó con "Hay usuarios con cédula de ingreso cargada". Flyway revirtió
+  todo y el deploy no corrió. Según el historial de git, el único código que guardó esa cédula fue
+  el alta de socio con "Registrar con: Cédula", así que había al menos un socio dado de alta así.
+- **Versión actual:** cada socio dado de alta con cédula pasa a un BPS provisional (`97` + id del
+  usuario, 12 dígitos; la carga masiva usa `99`). El campo queda marcado como dato provisional y el
+  ingreso, bloqueado. El admin lo encuentra en Gestión de socios con la marca "Datos incompletos",
+  carga el BPS real y usa "Habilitar acceso y enviar clave": el socio recibe una clave provisional
+  con su BPS como usuario. La clave anterior y el resto de la cuenta no cambian hasta ese momento.
+- Sigue deteniéndose y revirtiendo todo si encuentra algo que no puede resolver solo: una cédula en
+  un usuario que no es socio, un socio con cédula sin ficha de socio, un socio sin BPS ni cédula o
+  un BPS provisional que ya está en uso. El deploy no sigue y la base queda como estaba.
 - No borra la columna `cedula`: la deja vacía y bloqueada. Entre el job `migrate` y el arranque del
   contenedor nuevo sigue corriendo la versión anterior, que la lee. Si se borrara, todos los ingresos
   fallarían en ese intervalo, y si el deploy fallara no se podría volver a la imagen anterior.
@@ -512,7 +522,8 @@ V44 en producción:
 
 Resultados en esta máquina, sin base de datos:
 
-- `mvn verify`: 646 pruebas, 0 fallos, 0 errores, 100 omitidas (las que necesitan PostgreSQL).
+- `mvn test`: 651 pruebas, 0 fallos, 0 errores, 105 omitidas (las que necesitan PostgreSQL). La
+  primera corrida con `mvn verify` dio 646 y 100 omitidas, antes de sumar los casos de la migración.
   El paso de empaquetado no corrió en modo offline porque `plexus-archiver` no está en la caché
   local de Maven. Es un problema de esta máquina; CI lo descarga.
 - JaCoCo sin PostgreSQL: 3945/4203 líneas (93,9%) y 1805/1892 ramas (95,4%). Todo lo que cambió
@@ -520,8 +531,10 @@ Resultados en esta máquina, sin base de datos:
   base (caja negra y suites `*DatabaseTest`), como el registro de postulantes. La cobertura con
   todas las pruebas se mide en CI.
 - `SocioSoloBpsMigrationDatabaseTest` y CN-API-20 no se ejecutaron acá porque necesitan PostgreSQL.
-  Corren en el job `test` de CI. La prueba de migración usa BPS distintos de los socios de
-  demostración que carga V4 (111111111 y 123456789), para no chocar con su unicidad.
+  Corren en el job `test` de CI, que va antes del job `migrate`: si fallan, producción no se toca.
+  En el primer intento pasaron en CI. La prueba de migración cubre la conversión a BPS provisional
+  usando los socios de demostración que carga V4 (111111111 y 123456789), y para los socios nuevos
+  usa otros BPS, para no chocar con su unicidad.
 - Corrección en las pruebas: cada una de las 7 clases de caja negra lleva ahora su propia condición
   `@EnabledIfSystemProperty`. Antes, sin base de datos, `mvn test` daba 90 errores en lugar de
   omitirlas. Detalle en `testing-caja-negra.md`.

@@ -63,8 +63,8 @@ backend con todas las pruebas: 100% de líneas (4061/4061) y de ramas (1815/1815
 **07/12/2026:** CN-API-20 se reescribió porque ahora los socios se registran solo con BPS (ver la
 tabla). Todavía no se ejecutó contra PostgreSQL: se ejecuta en el job `test` de CI. Se revisó a mano
 contra el código: la respuesta del alta trae `bps` y `passwordProvisional`, y una cédula de 8 números
-no llega al mínimo de 9 dígitos del BPS. Sin base de datos, `mvn test` dio 646 pruebas, 0 fallos,
-0 errores y 100 omitidas (las que necesitan PostgreSQL).
+no llega al mínimo de 9 dígitos del BPS. Sin base de datos, `mvn test` dio 651 pruebas, 0 fallos,
+0 errores y 105 omitidas (las que necesitan PostgreSQL).
 
 ## Casos de prueba
 

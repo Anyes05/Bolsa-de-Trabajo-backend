@@ -35,7 +35,7 @@ Planificación, análisis y diseño de seguridad (básico). Las herramientas SAS
 - Autenticación: BCrypt, política de clave, provisional 24 h, Google con token distinto al de sesión.
 - Autorización declarada por rol. Usuario inactivo no entra. Importado masivo sin `acceso_habilitado` no entra.
 - Validación de entradas (Bean Validation + firmas de archivo).
-- Identificación del socio solo por BPS: se valida en el DTO (lista blanca) y otra vez en el servicio, y la base lo exige con una restricción (V44). La tabla `usuarios` ya no guarda cédula de ingreso: la columna queda vacía y bloqueada hasta borrarla en la versión siguiente. La migración se detiene si encuentra una cédula cargada, en lugar de borrarla sin aviso.
+- Identificación del socio solo por BPS: se valida en el DTO (lista blanca) y otra vez en el servicio, y la base lo exige con una restricción (V44). La tabla `usuarios` ya no guarda cédula de ingreso: la columna queda vacía y bloqueada hasta borrarla en la versión siguiente. Los socios que se habían dado de alta con cédula pasan a BPS provisional con el ingreso bloqueado, hasta que el admin cargue el BPS real y habilite el acceso (se les manda una clave provisional nueva). Lo que la migración no puede resolver sola la detiene y la revierte, en lugar de borrar datos sin aviso.
 - Cifrado en tránsito (HTTPS en prod) y secretos fuera del repo (`.gitignore`).
 - Logout invalida el JWT en servidor. Cambio de clave también.
 
