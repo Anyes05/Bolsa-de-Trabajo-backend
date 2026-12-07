@@ -661,3 +661,26 @@ Resultados en esta máquina, con PostgreSQL 17 embebido en el puerto 55432:
   informadas y fuera de este cambio. Esa prueba simulaba la corrida del 1° de enero facturando
   diciembre, que ahora se rechaza: se cambió para que el reintegro empiece el mes anterior y se
   facture ese mes.
+
+## Conexión SSH del pipeline del backend — 07/12/2026
+
+El push de `4bca8cb` falló en GitHub Actions en un paso que empieza con `mkdir -p ~/.ssh`, con
+`exit code 1` y sin ningún otro mensaje. Los jobs `migrate` (túnel a RDS) y `deploy` corrían
+`ssh-keyscan` una sola vez, con el tiempo de espera por defecto (5 s). Si la regla SSH recién abierta
+para el runner, o el sshd de la EC2, tardaban en responder, no obtenía la clave del host, no imprimía
+nada y el paso terminaba con 1. La EC2 estaba encendida y con la IP del workflow: respondía en los
+puertos 80 y 443. El frontend ya lo había resuelto el 09/11/2026 en `deploy-ecr.yml`. Ahora los dos
+pasos del backend hacen lo mismo: hasta 6 intentos de 10 s, con 5 s entre uno y otro, y si no hay
+respuesta muestran un error que dice qué revisar.
+
+Verificación local con Git Bash (OpenSSH 10), el mismo `bash --noprofile --norc -eo pipefail` de
+GitHub Actions y un HOME temporal:
+
+| Caso | Resultado |
+|---|---|
+| Línea anterior contra un host que no responde (192.0.2.1) | `exit 1` a los 5 s y sin ningún mensaje: reproduce el error del CI |
+| Bloque nuevo contra un host que responde por SSH (github.com) | Obtiene la clave en el primer intento y sigue |
+| Bloque nuevo contra un host que no responde | 6 intentos en 85 s, después `::error::` con qué revisar, y `exit 1` |
+
+El YAML se leyó con js-yaml y los scripts completos de los dos pasos pasaron `bash -n`. Falta verlo en
+GitHub: el próximo push corre el pipeline completo.

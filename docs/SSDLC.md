@@ -58,6 +58,8 @@ Anotar hallazgos en `scripts/seguridad/HALLAZGOS.md`.
 
 **Migraciones y disponibilidad:** el job `migrate` aplica Flyway a RDS antes de que el job `deploy` cambie el contenedor, y el deploy no vuelve solo a la imagen anterior si falla. Por eso una migración no debe borrar ni renombrar algo que la versión en producción todavía usa: primero se deja de usar (expandir) y se borra en una versión posterior (contraer). V44 sigue esta regla con `usuarios.cedula`.
 
+**SSH del pipeline:** `migrate` y `deploy` abren el puerto 22 solo para la IP del runner y quitan esa regla al final, aunque el job falle. Desde el 07/12/2026 el backend espera a la EC2 igual que el frontend: hasta 6 intentos de `ssh-keyscan` y un error que dice qué revisar. Antes, un solo intento fallido cortaba el pipeline sin ningún mensaje. Abrir SSH a mano revocando las demás reglas del grupo corta un deploy en curso: conviene solo agregar la regla propia.
+
 **SCA producto:** Spring Boot se actualizó de 3.3.3 (sin parches públicos OSS) a 3.5.16 el 24/11/2026. Flyway sigue fijo en 11.10.5 por la propiedad `flyway.version`. Se verificó contra PostgreSQL 17 (como RDS): 618 tests, `flyway:migrate` del pipeline sobre base vacía (40 migraciones) y arranque de la app con validación de esquema.
 
 ## 5. Términos y condiciones
