@@ -137,10 +137,10 @@ Estados:
 | RF-01 | Implementado | CRUD con baja lógica, campos del socio, fechas y directivo. El socio se registra **solo con su número de BPS** (9 dígitos o más), que también es su usuario de ingreso. Desde V44 (07/12/2026) no hay alta ni ingreso de socios con cédula: la cédula de una persona física va en el campo RUT/Cédula, que es solo un dato fiscal. Los socios que se habían dado de alta con cédula pasan a BPS provisional hasta que el admin cargue el real. Probar BPS válido y con puntos o guiones; menos de 9 dígitos, una cédula enviada como BPS, letras o símbolos (400); BPS repetido (409). | [SocioService](src/main/java/uy/ccisj/api/socio/SocioService.java), [SocioCreateDTO](src/main/java/uy/ccisj/api/socio/dto/SocioCreateDTO.java), [V44](src/main/resources/db/migration/V44__socio_solo_bps.sql), [SocioCreateDTOValidationTest](src/test/java/uy/ccisj/api/socio/dto/SocioCreateDTOValidationTest.java). |
 | RF-02 | Parcial | Existen monto, medio, cobros y reintegros puntuales/recurrentes. La fecha del cobro se asigna con `LocalDate.now()`; no existe elección manual de fecha en el DTO. No planificar un selector de fecha de pago como función disponible. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [RegistrarCobroDTO](src/main/java/uy/ccisj/api/socio/dto/RegistrarCobroDTO.java). |
 | RF-03 | Parcial / semántica divergente | Hay filtros y colores. “Con deuda” usa saldo positivo; “Al día” usa ausencia de deuda vencida y puede tener cargos aún no vencidos, por lo que no equivale siempre a cuenta saldada. Probar esa diferencia y resolver la redacción del RF. | [CajaService](src/main/java/uy/ccisj/api/socio/CajaService.java), [SaldoCuenta](src/main/java/uy/ccisj/api/socio/SaldoCuenta.java), frontend `src/utils/cajaFilters.ts`. |
-| RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. Desde el 07/12/2026 la emisión de un mes solo incluye a los socios activos al cierre de ese mes: no cobra meses anteriores a la fecha de alta ni meses de baja anteriores a un reingreso (sección del 07/12/2026 al final). | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java), [SocioSubscriptionHistory](src/main/java/uy/ccisj/api/socio/SocioSubscriptionHistory.java). |
+| RF-04 | Parcial; recargos excluidos por el código | Existe tarifa por año y emisión mensual. **No hay recargos automáticos**: las reglas declaran expresamente “sin recargos por mora: decisión de producto”. Probar cuota/saldo/morosidad sin intereses; registrar la exclusión como decisión por aprobar contra el RF. Desde el 07/12/2026 la emisión de un mes solo incluye a los socios activos al cierre de ese mes: no cobra meses anteriores a la fecha de alta ni meses de baja anteriores a un reingreso. Tampoco se puede facturar el mes en curso ni uno futuro: se cobra a mes vencido (secciones del 07/12/2026 al final). | [TarifaService](src/main/java/uy/ccisj/api/socio/TarifaService.java), [MorosidadRules](src/main/java/uy/ccisj/api/socio/MorosidadRules.java), [SocioSubscriptionHistory](src/main/java/uy/ccisj/api/socio/SocioSubscriptionHistory.java). |
 | RF-05 | Historial append-only implementado; correcciones de pagos pendientes de política de conciliación | V40 conserva snapshots de cuotas, pagos y reintegros; triggers bloquean UPDATE/DELETE/TRUNCATE del historial y cambios de importes/borrado de emitidos. Se permiten estados de cobro y configuración de timbre legítimos, sin duplicar asientos. Cada asiento guarda autor, fecha y motivo. No se afirma invulnerabilidad ante propietario/superusuario que deshabilite controles. | [HistorialContableService](src/main/java/uy/ccisj/api/socio/HistorialContableService.java), [V40](src/main/resources/db/migration/V40__immutable_accounting_history.sql), [V41](src/main/resources/db/migration/V41__remove_cuota_annulment.sql), [pruebas PostgreSQL](src/test/java/uy/ccisj/api/socio/HistorialContableDatabaseTest.java). |
 | RF-06 | Parcial | Importa `.xls`/`.xlsx`, no CSV. Exporta padrón completo y Caja con selección/estados/fechas propios del modal. El modal reinicia sus filtros al abrir: no hereda automáticamente el filtro activo del listado. Probar lo existente y registrar ambas diferencias. | [SocioImportService](src/main/java/uy/ccisj/api/socio/importacion/SocioImportService.java), frontend `AdminDashboardView.vue`, `sociosExcelService.ts`, `cajaExcelService.ts`. |
-| RF-07 | Implementado | Alta, edición y baja/reactivación lógica de rubros; duplicados y permisos ADMIN. | [RubroAdminService](src/main/java/uy/ccisj/api/catalogo/RubroAdminService.java). |
+| RF-07 | Implementado | Alta, edición y baja/reactivación lógica de rubros; duplicados y permisos ADMIN. Desde el 07/12/2026 un nombre se considera repetido aunque cambien mayúsculas, tildes o espacios, incluso contra un rubro desactivado. | [RubroAdminService](src/main/java/uy/ccisj/api/catalogo/RubroAdminService.java). |
 | RF-08 | Implementado | Registro, datos personales y CV manual generado como PDF o archivo cargado; persistencia y recuperación. | [AuthService](src/main/java/uy/ccisj/api/auth/AuthService.java), [CvService](src/main/java/uy/ccisj/api/postulante/CvService.java), frontend `PostulantePerfilesView.vue`. |
 | RF-09 | Parcial / modelo distinto al texto | Múltiples perfiles y un CV máximo por perfil, almacenado en S3. Un perfil admite hasta **4 rubros**, no exactamente uno; registro y edición aplican ese límite por perfil. No confundirlo con límite global de perfiles. Probar modelo actual; aclarar “sin límite de rubros” contra esta regla. | [PerfilLaboral](src/main/java/uy/ccisj/api/postulante/PerfilLaboral.java), [PostulantePerfilController](src/main/java/uy/ccisj/api/postulante/PostulantePerfilController.java), [RegisterApplicantRequest](src/main/java/uy/ccisj/api/auth/RegisterApplicantRequest.java), [V34](src/main/resources/db/migration/V34__single_cv_per_profile.sql). |
 | RF-10 | Implementado | Alta/edición/pausa/cierre por SOCIO titular y ADMIN; fecha exacta o indefinida y vencimiento. Incluir reserva opcional del nombre de empresa, visible por defecto. | [OfertaEmpleoService](src/main/java/uy/ccisj/api/oferta/OfertaEmpleoService.java). |
@@ -590,13 +590,16 @@ tiene sus emisiones posteriores registradas.
 
 ```sql
 SELECT 'Mes anterior al alta' AS motivo, s.id AS socio_id, s.razon_social, s.fecha_alta AS fecha_referencia,
-       c.periodo, c.monto, c.estado
+       c.periodo, c.monto, c.estado,
+       (h.registrado_en AT TIME ZONE 'America/Montevideo')::date AS emitida
 FROM cuotas c
 JOIN socios s ON s.id = c.socio_id
+LEFT JOIN historial_contable h ON h.entidad = 'CUOTA' AND h.entidad_id = c.id AND h.tipo = 'EMISION'
 WHERE c.periodo < date_trunc('month', s.fecha_alta)::date
 UNION ALL
 SELECT 'Mes anterior a un reingreso, emitida después', s.id, s.razon_social, r.fecha,
-       c.periodo, c.monto, c.estado
+       c.periodo, c.monto, c.estado,
+       (h.registrado_en AT TIME ZONE 'America/Montevideo')::date
 FROM cuotas c
 JOIN socios s ON s.id = c.socio_id
 JOIN historial_contable h ON h.entidad = 'CUOTA' AND h.entidad_id = c.id AND h.tipo = 'EMISION'
@@ -606,7 +609,55 @@ WHERE c.periodo < date_trunc('month', r.fecha)::date
 ORDER BY 3, 5;
 ```
 
-Se probó en local sobre la base de la prueba de punta a punta. Con el arreglo no devuelve filas, y
-encuentra las dos cuotas que emitía el código anterior (simuladas: una de un alta de hoy y una de un
-reingreso de hoy). Qué hacer con las que aparezcan en producción queda pendiente de la política de
-conciliación (RF-05).
+La columna `emitida` es el día en que se emitió la cuota (vacía en las emitidas antes del historial
+contable, V40). Una fila emitida **después** del despliegue de este arreglo indica que la regla no se
+está aplicando. Las anteriores son las que emitía el código viejo.
+
+Se probó en local sobre la base de la prueba de punta a punta. Con el arreglo no devuelve filas. En una
+transacción que después se deshizo (rollback), se simularon las dos cuotas que emitía el código anterior,
+una de un alta de hoy y una de un reingreso de hoy: la consulta encuentra las dos, con la fecha de
+emisión. Qué hacer con las que aparezcan en producción queda pendiente de la política de conciliación
+(RF-05).
+
+## Facturación solo de meses vencidos y rubros repetidos por tildes — 07/12/2026
+
+Otras dos fallas de la misma prueba de punta a punta del admin:
+
+- **Se podía facturar el mes en curso.** `POST /admin/tarifas/facturacion` aceptaba cualquier
+  período: el 07/12 creó las cuotas de diciembre para todos los socios activos. Contradice CS32a
+  ("el CCISJ cobra a mes vencido: la cuota de noviembre se genera el 1 de diciembre"). La pantalla no
+  usa ese endpoint (anexos, tabla de endpoints), pero la API lo permitía. Ahora un período que todavía
+  no terminó (el mes en curso o uno futuro) da 400 y no crea nada. La tarea diaria siempre factura el
+  mes anterior, así que no cambia.
+- **Se podían crear rubros que solo cambian una tilde.** Con «QA Rubro Prueba» creado, «QA Rubró
+  Prueba» daba 201: la comparación ignoraba mayúsculas pero no tildes. CS17 pide validar que el nombre
+  "no esté repetido". Ahora el nombre se compara sin mayúsculas, tildes ni espacios de más (la misma
+  normalización que la búsqueda de los listados) contra todos los rubros, activos o no, al crear y al
+  renombrar. El 409 nombra el rubro existente y, si está desactivado, pide reactivarlo.
+
+| Capa | Qué hace | Prueba |
+|---|---|---|
+| Servicio de facturación | Rechaza con 400 un período desde el mes en curso en adelante, antes de tocar la caja. | `TarifaServiceTest`: 1° y 31 de diciembre, el día de hoy y enero, con hoy = 07/12/2026 |
+| Recorrido real | Con el reloj en noviembre, facturar noviembre da error; el 1/12 sí se factura. | `SocioSubscriptionDatabaseTest` (PostgreSQL) |
+| API de facturación | Valores límite: mes anterior 201; mes en curso (1° y último día) y mes siguiente 400, sin cuotas creadas. | CN-API-37 (`testing-caja-negra.md`) |
+| Servicio de rubros | Repetido sin tilde, en mayúsculas o con espacios de más; contra un rubro desactivado; renombrar corrigiendo la tilde propia (vale) o copiando otro rubro (409). | `RubroAdminServiceTest` |
+| API de rubros | Las mismas particiones contra la aplicación completa. | CN-API-38 (`testing-caja-negra.md`) |
+
+Las pruebas que facturaban años futuros para no chocar con otras (CN-API-34 con 2031,
+`HistorialContableDatabaseTest` con 2098) pasaron a años pasados propios (2022 y 2021), con un socio
+que ya era socio en ese año.
+
+Resultados en esta máquina, con PostgreSQL 17 embebido en el puerto 55432:
+
+- `mvn test` con `-DtestJdbcUrl`: 713 pruebas, 0 fallos, 0 errores y 1 omitida a propósito (el
+  reset destructivo). Incluye las 93 de caja negra.
+- Las pruebas nuevas detectan los errores. Con las dos correcciones desactivadas a propósito, de las
+  24 pruebas de esas cinco clases fallan 5 y el resto pasa: `TarifaServiceTest` y
+  `SocioSubscriptionDatabaseTest` (facturar el mes en curso no da error), `RubroAdminServiceTest`
+  («Construccion» se guarda aunque exista «Construcción»), CN-API-37 y CN-API-38.
+- La prueba de punta a punta del admin, repetida sobre una base nueva, dio 116 verificaciones y 113
+  correctas: el rubro que solo cambia una tilde da 409 y facturar el mes en curso da 400. Las 3 fallas
+  que quedan son de comunicados (a postulantes, a "todos" y el historial sin destinatarios), ya
+  informadas y fuera de este cambio. Esa prueba simulaba la corrida del 1° de enero facturando
+  diciembre, que ahora se rechaza: se cambió para que el reintegro empiece el mes anterior y se
+  facture ese mes.

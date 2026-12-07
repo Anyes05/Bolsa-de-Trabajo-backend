@@ -210,8 +210,9 @@ class HistorialContableDatabaseTest {
 
     @Test
     void billingJobIsIdentifiedAndRetryDoesNotDuplicateJournalEntries() {
-        jdbc.update("INSERT INTO tarifas(anio, monto_base, dia_vencimiento) VALUES (2098, 100, 10)");
-        var dto = new GenerarFacturacionDTO(LocalDate.of(2098, 1, 1));
+        // Un año pasado que no usan las otras pruebas: solo se facturan meses que ya terminaron.
+        jdbc.update("INSERT INTO tarifas(anio, monto_base, dia_vencimiento) VALUES (2021, 100, 10)");
+        var dto = new GenerarFacturacionDTO(LocalDate.of(2021, 1, 1));
         tx.executeWithoutResult(s -> tarifas.generarFacturacion(dto));
         long first = count();
         tx.executeWithoutResult(s -> tarifas.generarFacturacion(dto));

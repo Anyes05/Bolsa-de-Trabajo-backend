@@ -168,6 +168,7 @@ class SocioSubscriptionDatabaseTest {
         LocalDate noviembre = LocalDate.of(2026, 11, 1);
         doReturn(LocalDate.of(2026, 9, 10)).when(history).today();
         inTx(() -> service.deactivateSocio(socioId));
+        doReturn(LocalDate.of(2026, 11, 1)).when(history).today();
         facturar(octubre); // corrida del 1/11: el socio está de baja
         doReturn(TODAY).when(history).today();
         inTx(() -> service.activateSocio(socioId, TODAY));
@@ -179,12 +180,16 @@ class SocioSubscriptionDatabaseTest {
         history.record(importado, "BAJA", TODAY);
         inTx(() -> service.activateSocio(importado, TODAY));
 
+        doReturn(LocalDate.of(2026, 11, 12)).when(history).today();
         facturar(octubre); // corrida diaria del 12/11
+        // Noviembre todavía no terminó: no se puede facturar (CS32a, se cobra a mes vencido).
+        assertThrows(ResponseStatusException.class, () -> facturar(noviembre));
         assertEquals(List.of(), periodos(socioId), "Reingresó en noviembre: octubre no se cobra");
         assertEquals(List.of(), periodos(nuevo), "Alta en noviembre: octubre no se cobra");
         assertEquals(List.of(), periodos(importado), "Reingresó en noviembre: octubre no se cobra");
         assertEquals(List.of(octubre), periodos(antiguo));
 
+        doReturn(LocalDate.of(2026, 12, 1)).when(history).today();
         facturar(noviembre); // corrida del 1/12: el mes del alta y el del reingreso sí se cobran
         assertEquals(List.of(noviembre), periodos(socioId));
         assertEquals(List.of(noviembre), periodos(nuevo));

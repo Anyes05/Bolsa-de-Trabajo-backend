@@ -16,7 +16,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** CN-API-34 a CN-API-36: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
+/** CN-API-34 a CN-API-37: facturación automática de cuotas (RF-10) e importación del padrón de socios (RF-07). */
 @DisplayName("Caja negra API — facturación e importación del padrón")
 // La condición va en cada clase: JUnit no hereda @EnabledIfSystemProperty desde la clase base abstracta.
 @EnabledIfSystemProperty(named = "testJdbcUrl", matches = ".+")
@@ -28,11 +28,12 @@ class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
     @DisplayName("CN-API-34 Facturar dos veces el mismo período no duplica cuotas")
     void facturacionNoDuplicaCuotas() {
         String admin = tokenAdmin();
-        crearSocio(admin, bpsUnico());
-        // Un año propio de esta prueba, para que la tarifa y el período no dependan de otras pruebas.
-        Map<String, Object> tarifa = Map.of("anio", 2031, "montoBase", 500, "diaVencimiento", 10);
+        // Un año pasado propio de esta prueba (solo se facturan meses que ya terminaron), con un socio
+        // que ya lo era entonces: así la tarifa y el período no dependen de otras pruebas.
+        socioConAlta(admin, "2021-06-01");
+        Map<String, Object> tarifa = Map.of("anio", 2022, "montoBase", 500, "diaVencimiento", 10);
         assertThat(enviar("PUT", "/admin/tarifas", tarifa, admin).status()).isEqualTo(200);
-        Map<String, Object> periodo = Map.of("periodo", "2031-03-01");
+        Map<String, Object> periodo = Map.of("periodo", "2022-03-01");
 
         Respuesta primera = enviar("POST", "/admin/tarifas/facturacion", periodo, admin);
         assertThat(primera.status()).isEqualTo(201);
@@ -72,6 +73,28 @@ class ProcesosDeCajaCajaNegraTest extends ApiCajaNegraBase {
         assertThat(periodosConCuota(admin, antiguo)).containsExactly(mesAnterior.toString());
         assertThat(periodosConCuota(admin, nuevo)).isEmpty();
         assertThat(periodosConCuota(admin, reactivado)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("CN-API-37 Solo se factura un mes que ya terminó: el mes en curso y uno futuro dan 400 y no crean cuotas")
+    void facturacionSoloDeMesesVencidos() {
+        String admin = tokenAdmin();
+        LocalDate mesActual = LocalDate.now(ZoneId.of("America/Montevideo")).withDayOfMonth(1);
+        LocalDate mesAnterior = mesActual.minusMonths(1);
+        Map<String, Object> tarifa = Map.of("anio", mesAnterior.getYear(), "montoBase", 500, "diaVencimiento", 10);
+        assertThat(enviar("PUT", "/admin/tarifas", tarifa, admin).status()).isIn(200, 409);
+        long socio = socioConAlta(admin, "2025-05-01");
+
+        // Valores límite: el último mes que ya terminó se factura; el mes en curso (hasta su último día) y el siguiente no.
+        for (LocalDate pedido : List.of(mesActual, mesActual.plusMonths(1).minusDays(1), mesActual.plusMonths(1))) {
+            Respuesta rechazo = enviar("POST", "/admin/tarifas/facturacion", Map.of("periodo", pedido.toString()), admin);
+            assertThat(rechazo.status()).as("periodo %s", pedido).isEqualTo(400);
+            assertThat(rechazo.texto("detail")).contains("meses que ya terminaron");
+        }
+        assertThat(periodosConCuota(admin, socio)).isEmpty();
+        assertThat(enviar("POST", "/admin/tarifas/facturacion", Map.of("periodo", mesAnterior.toString()), admin).status())
+                .isEqualTo(201);
+        assertThat(periodosConCuota(admin, socio)).containsExactly(mesAnterior.toString());
     }
 
     private long socioConAlta(String admin, String fechaAlta) {

@@ -57,8 +57,14 @@ public class TarifaService {
 
     @Transactional
     public FacturacionGeneradaDTO generarFacturacion(GenerarFacturacionDTO dto) {
-        cajaService.iniciarRegistro("Facturación del período " + dto.periodo());
         LocalDate periodo = primerDiaDelMes(dto.periodo());
+        // CS32a: el CCISJ cobra a mes vencido (la cuota de noviembre se genera el 1 de diciembre).
+        // La tarea diaria siempre factura el mes anterior; esto frena al endpoint del admin.
+        if (!periodo.isBefore(primerDiaDelMes(subscriptionHistory.today()))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Solo se pueden facturar meses que ya terminaron: la cuota de cada mes se genera a partir del 1° del mes siguiente");
+        }
+        cajaService.iniciarRegistro("Facturación del período " + dto.periodo());
         Tarifa tarifa = tarifaRepository.findByAnio(periodo.getYear())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                 "Primero debe definir la tarifa anual para el año seleccionado"));

@@ -34,6 +34,25 @@ class TarifaServiceTest {
     @BeforeEach
     void setUp() {
         service = new TarifaService(tarifas, cuotas, socios, caja, historial);
+        when(historial.today()).thenReturn(LocalDate.of(2026, 12, 7));
+    }
+
+    @Test
+    void rechazaFacturarElMesEnCursoOUnoFuturoSinTocarNada() {
+        // CS32a: se cobra a mes vencido. Hoy es 07/12/2026: noviembre ya terminó, diciembre no.
+        when(tarifas.findByAnio(any(Integer.class))).thenReturn(Optional.of(new Tarifa(2026, new BigDecimal("1500.00"), 10)));
+
+        for (LocalDate pedido : List.of(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7),
+                LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1))) {
+            ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                    () -> service.generarFacturacion(new GenerarFacturacionDTO(pedido)));
+            assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+            assertEquals("Solo se pueden facturar meses que ya terminaron: la cuota de cada mes se genera a partir del 1° del mes siguiente",
+                    error.getReason());
+        }
+        verify(caja, never()).iniciarRegistro(any());
+        verify(socios, never()).findAllByOrderByRazonSocialAsc();
+        verify(cuotas, never()).saveAll(any());
     }
 
     @Test

@@ -27,7 +27,7 @@ Planificación, análisis y diseño de seguridad (básico). Las herramientas SAS
 | Escalada de rol | Alto | `SecurityConfig`: `/admin/**`, `/socio/**`, `/postulante/**`, `/ofertas` admin/socio |
 | Clickjacking / MIME sniffing | Medio | Cabeceras Nginx + filtro API |
 | Dependencias viejas | Medio | SCA local (Trivy). Spring Boot actualizado a 3.5.16 (24/11/2026); Flyway 11.10.5 fijo |
-| Cuota de un mes en que el socio no era socio activo (antes del alta, o de baja antes de un reingreso) | Medio | Las cuotas no se pueden anular (V40/V41), así que el control va antes de emitir. Desde el 07/12/2026 la facturación cobra un mes solo a quien tiene la fecha de alta y el último reingreso a más tardar el último día de ese mes. La regla está en el backend y la usan la tarea diaria y el endpoint del admin. Pruebas: `TarifaServiceTest`, `SocioSubscriptionDatabaseTest` y CN-API-36 |
+| Cuota de un mes en que el socio no era socio activo (antes del alta, o de baja antes de un reingreso) | Medio | Las cuotas no se pueden anular (V40/V41), así que el control va antes de emitir. Desde el 07/12/2026 la facturación cobra un mes solo a quien tiene la fecha de alta y el último reingreso a más tardar el último día de ese mes, y el endpoint del admin no factura el mes en curso ni uno futuro (400). La regla está en el backend y la usan la tarea diaria y el endpoint. Pruebas: `TarifaServiceTest`, `SocioSubscriptionDatabaseTest`, CN-API-36 y CN-API-37 |
 | SQL injection | Bajo | Consultas parametrizadas (ya estaba) |
 | XSS | Bajo | Vue escapa HTML; no hay `v-html` |
 
@@ -37,7 +37,8 @@ Planificación, análisis y diseño de seguridad (básico). Las herramientas SAS
 - Autorización declarada por rol. Usuario inactivo no entra. Importado masivo sin `acceso_habilitado` no entra.
 - Validación de entradas (Bean Validation + firmas de archivo).
 - Identificación del socio solo por BPS: se valida en el DTO (lista blanca) y otra vez en el servicio, y la base lo exige con una restricción (V44). La tabla `usuarios` ya no guarda cédula de ingreso: la columna queda vacía y bloqueada hasta borrarla en la versión siguiente. Los socios que se habían dado de alta con cédula pasan a BPS provisional con el ingreso bloqueado, hasta que el admin cargue el BPS real y habilite el acceso (se les manda una clave provisional nueva). Lo que la migración no puede resolver sola la detiene y la revierte, en lugar de borrar datos sin aviso.
-- Integridad de la caja: qué meses se le cobran a cada socio lo decide el backend (`TarifaService`), no la pantalla. No se emiten cuotas de meses anteriores al alta ni de meses de baja anteriores a un reingreso (CS9). La consulta para revisar lo ya emitido en producción está en `testing.md` (07/12/2026).
+- Integridad de la caja: qué meses se le cobran a cada socio lo decide el backend (`TarifaService`), no la pantalla. No se emiten cuotas de meses anteriores al alta ni de meses de baja anteriores a un reingreso (CS9), ni de meses que todavía no terminaron (CS32a: se cobra a mes vencido). La consulta para revisar lo ya emitido en producción está en `testing.md` (07/12/2026).
+- Catálogo de rubros: el backend rechaza un nombre repetido aunque cambien mayúsculas, tildes o espacios, también contra rubros desactivados (CS17).
 - Cifrado en tránsito (HTTPS en prod) y secretos fuera del repo (`.gitignore`).
 - Logout invalida el JWT en servidor. Cambio de clave también.
 

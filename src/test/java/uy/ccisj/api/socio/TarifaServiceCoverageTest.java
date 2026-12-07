@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -26,6 +27,12 @@ class TarifaServiceCoverageTest {
     private final CajaService caja = mock(CajaService.class);
     private final SocioSubscriptionHistory historial = mock(SocioSubscriptionHistory.class);
     private final TarifaService service = new TarifaService(tarifas, cuotas, socios, caja, historial);
+
+    @BeforeEach
+    void hoy() {
+        // Solo se facturan meses que ya terminaron: los períodos de estas pruebas son anteriores a "hoy".
+        when(historial.today()).thenReturn(LocalDate.of(2026, 12, 7));
+    }
 
     private static Tarifa tarifa(long id, int anio) {
         Tarifa tarifa = new Tarifa(anio, new BigDecimal("500"), 10);
@@ -123,10 +130,10 @@ class TarifaServiceCoverageTest {
 
     @Test
     void facturacionSinTarifaDelAnioDevuelve404() {
-        when(tarifas.findByAnio(2040)).thenReturn(Optional.empty());
+        when(tarifas.findByAnio(2019)).thenReturn(Optional.empty());
 
         var error = assertThrows(ResponseStatusException.class,
-                () -> service.generarFacturacion(new GenerarFacturacionDTO(LocalDate.of(2040, 1, 1))));
+                () -> service.generarFacturacion(new GenerarFacturacionDTO(LocalDate.of(2019, 1, 1))));
 
         assertEquals(404, error.getStatusCode().value());
         verify(cuotas, never()).saveAll(any());

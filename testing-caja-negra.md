@@ -28,7 +28,8 @@ código de estado, cuerpo de la respuesta y efectos observables por otras llamad
   - `CajaYDatosCajaNegraTest.java`
   - `PaginacionCajaNegraTest.java`
   - `CuentaPostulanteCajaNegraTest.java`
-  - `ProcesosDeCajaCajaNegraTest.java`: facturación de cuotas e importación del padrón (CN-API-34 a CN-API-36).
+  - `ProcesosDeCajaCajaNegraTest.java`: facturación de cuotas e importación del padrón (CN-API-34 a CN-API-37).
+  - `RubrosCajaNegraTest.java`: catálogo de rubros (CN-API-38).
 
 ### Ejecución
 
@@ -70,6 +71,12 @@ no llega al mínimo de 9 dígitos del BPS. Sin base de datos, `mvn test` dio 651
 PostgreSQL 17 (embebido, puerto 55432): **91 casos de caja negra, 91 aprobados**, CN-API-20 incluido.
 En total, `mvn test` dio 708 pruebas, 0 fallos y 1 omitida a propósito (el reset destructivo). Con la
 corrección desactivada a propósito, CN-API-36 falla: la prueba detecta el error.
+
+**07/12/2026, meses vencidos y rubros:** se agregaron CN-API-37 y CN-API-38 por los hallazgos 5 y 6,
+y CN-API-34 pasó a un año pasado (2022). Ejecución local completa contra PostgreSQL 17 (embebido,
+puerto 55432): **93 casos de caja negra, 93 aprobados**. En total, `mvn test` dio 713 pruebas,
+0 fallos y 1 omitida a propósito. Con las dos correcciones desactivadas a propósito, CN-API-37 y
+CN-API-38 fallan: las pruebas detectan los errores.
 
 ## Casos de prueba
 
@@ -190,9 +197,16 @@ Resultado esperado:
 
 | ID | Técnica | Entrada | Resultado esperado | Obtenido |
 |---|---|---|---|---|
-| CN-API-34 | TE | Facturar dos veces el mismo período, en un año propio de la prueba (2031) | 201 las dos veces. En la 1.ª, cuotas nuevas + existentes = socios activos; la 2.ª no crea ninguna | ✅ |
+| CN-API-34 | TE | Facturar dos veces el mismo período, en un año pasado propio de la prueba (2022), con un socio que ya lo era entonces. Hasta el 07/12/2026 usaba 2031, que ahora se rechaza por ser futuro | 201 las dos veces. En la 1.ª, cuotas nuevas + existentes = socios activos; la 2.ª no crea ninguna | ✅ |
 | CN-API-35 | PE | Vista previa e importación de un Excel con una fila válida, una con el BPS repetido y una sin razón social; después, el mismo archivo otra vez | La vista previa no crea socios (1 importable, 1 duplicado, 1 error); la importación crea 1 y omite 2; repetirla no crea ninguno | ✅ |
 | CN-API-36 | TE, PE | Tres socios: uno con alta en 2025, uno dado de alta hoy y uno con alta en 2025 que se da de baja. Corre la facturación del mes anterior, el tercero reingresa hoy y la facturación del mes anterior corre otra vez | Las corridas dan 201. El socio de 2025 tiene la cuota del mes anterior; el dado de alta hoy y el que reingresó hoy no tienen ninguna (se lee en el historial de caja) | ✅ |
+| CN-API-37 | VL | Facturar el mes en curso (su 1.er y su último día), el mes siguiente y el mes anterior, con un socio activo desde 2025 | 400 con "Solo se pueden facturar meses que ya terminaron…" en los tres primeros, sin crear cuotas; 201 en el mes anterior, que le crea esa cuota | ✅ |
+
+### Catálogo de rubros (RF-12 del informe, CS17) — `RubrosCajaNegraTest`
+
+| ID | Técnica | Entrada | Resultado esperado | Obtenido |
+|---|---|---|---|---|
+| CN-API-38 | PE | Con «Construcción X» creado: «Construccion X», «CONSTRUCCIÓN X» y «construcción X» con espacios de más; otro rubro nuevo; renombrar ese otro como «Construccion X» y luego corrigiéndole su propia tilde; desactivar el primero y crear «construccion X» | 409 «Ya existe el rubro «Construcción X»» en las tres variantes; 201; 409 y 200; 409 que pide reactivarlo en lugar de crear otro | ✅ |
 
 ## Hallazgos
 
@@ -231,6 +245,21 @@ Resultado esperado:
      alta y último reingreso son, a más tardar, el último día de ese mes. El mes del alta y el del
      reingreso se cobran. Detalle y consulta para revisar producción en `testing.md` (sección del 07/12/2026).
    - **Verificación:** CN-API-36 (caja negra), `TarifaServiceTest` y `SocioSubscriptionDatabaseTest`.
+
+5. **Se podía facturar el mes en curso o uno futuro.** Estado: **corregido** (07/12/2026).
+   - **Qué pasaba:** `POST /admin/tarifas/facturacion` aceptaba cualquier período. El 07/12 creó las
+     cuotas de diciembre, y las cuotas no se pueden anular. Contradice CS32a: se cobra a mes vencido.
+   - **Dónde se encontró:** en la prueba local de punta a punta del apartado de admin.
+   - **Corrección:** `TarifaService.generarFacturacion` responde 400 si el período no terminó. La tarea
+     diaria factura siempre el mes anterior, así que no cambia.
+   - **Verificación:** CN-API-37, `TarifaServiceTest` y `SocioSubscriptionDatabaseTest`.
+
+6. **Se podían crear rubros que solo cambian una tilde.** Estado: **corregido** (07/12/2026).
+   - **Qué pasaba:** el control de repetidos ignoraba mayúsculas pero no tildes: «QA Rubró Prueba» se
+     creaba aunque existiera «QA Rubro Prueba». CS17 pide que el nombre no esté repetido.
+   - **Corrección:** `RubroAdminService` compara sin mayúsculas, tildes ni espacios de más, contra todos
+     los rubros (también los desactivados), al crear y al renombrar.
+   - **Verificación:** CN-API-38 y `RubroAdminServiceTest`.
 
 Los errores 500 por campos vacíos y por cédula duplicada en los datos personales se encontraron y
 corrigieron antes de esta suite (ver `testing.md`). CN-API-21 verifica que no volvieron a aparecer.
